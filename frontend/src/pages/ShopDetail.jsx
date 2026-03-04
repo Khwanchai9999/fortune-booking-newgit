@@ -1,0 +1,218 @@
+// ===================================================
+// pages/ShopDetail.jsx
+// หน้าดูรายละเอียดร้านและเลือกช่วงเวลาจอง
+// ===================================================
+
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import api from '../api/axios';
+
+export default function ShopDetail() {
+  const { id } = useParams();          // ได้ shop id จาก URL
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [shop, setShop] = useState(null);
+  const [slots, setSlots] = useState([]);
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [note, setNote] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [booking, setBooking] = useState(false); // กำลังจองอยู่ไหม
+  const [error, setError] = useState('');
+
+  // โหลดข้อมูลร้าน
+  useEffect(() => {
+    fetchShop();
+  }, [id]);
+
+  // โหลด slots เมื่อเลือกวันที่
+  useEffect(() => {
+    if (selectedDate) fetchSlots();
+  }, [selectedDate]);
+
+  const fetchShop = async () => {
+    try {
+      const res = await api.get(`/api/shops/${id}`);
+      setShop(res.data.shop);
+    } catch {
+      setError('ไม่พบร้านนี้');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchSlots = async () => {
+    try {
+      const res = await api.get(`/api/slots/${id}`, { params: { date: selectedDate } });
+      setSlots(res.data.slots);
+      setSelectedSlot(null); // reset เมื่อเปลี่ยนวัน
+    } catch {
+      setError('โหลดเวลาไม่สำเร็จ');
+    }
+  };
+
+  // ฟังก์ชันจอง
+  const handleBook = async () => {
+    if (!user) return navigate('/login'); // ถ้าไม่ได้ล็อกอิน ไปหน้า login
+    if (!selectedSlot) return setError('กรุณาเลือกช่วงเวลา');
+
+    setBooking(true);
+    setError('');
+    try {
+      const res = await api.post('/api/bookings', {
+        shop_id: id,
+        slot_id: selectedSlot.id,
+        note,
+      });
+
+      // จองสำเร็จ ไปหน้าชำระเงิน
+      navigate(`/checkout/${res.data.booking.id}`, {
+        state: { booking: res.data.booking, shop, slot: selectedSlot }
+      });
+
+    } catch (err) {
+      setError(err.response?.data?.message || 'จองไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setBooking(false);
+    }
+  };
+
+  // หา date ต่ำสุดที่เลือกได้ (วันนี้)
+  const today = new Date().toISOString().split('T')[0];
+
+  if (loading) return <div className="spinner" />;
+  if (!shop) return <div className="container page"><div className="alert alert-error">{error}</div></div>;
+
+  return (
+    <div className="container page">
+
+      {/* ข้อมูลร้าน */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', marginBottom: '2rem' }}>
+
+        {/* รูปร้าน */}
+        <div style={{
+          height: '300px',
+          borderRadius: '12px',
+          overflow: 'hidden',
+          background: 'linear-gradient(135deg, #1a1000, #2a1a00)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+          {shop.image_url ? (
+            <img src={`${import.meta.env.VITE_API_URL}${shop.image_url}`}
+              alt={shop.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            <span style={{ fontSize: '6rem' }}>🔮</span>
+          )}
+        </div>
+
+        {/* รายละเอียด */}
+        <div>
+          <span style={{ color: '#c9a227', fontSize: '0.85rem' }}>{shop.category}</span>
+          <h1 className="page-title" style={{ marginTop: '0.3rem' }}>{shop.name}</h1>
+          <p style={{ color: '#a08050', margin: '0.5rem 0 1rem' }}>โดย {shop.owner_name}</p>
+          <p style={{ color: '#f0e6cc', lineHeight: 1.7, marginBottom: '1.5rem' }}>{shop.description}</p>
+
+          <div style={{
+            background: '#1a1000',
+            border: '1px solid #2a1a00',
+            borderRadius: '8px',
+            padding: '1rem',
+            display: 'inline-block',
+          }}>
+            <span style={{ color: '#a08050', fontSize: '0.85rem' }}>ราคา</span>
+            <div style={{ color: '#f5d48e', fontSize: '1.8rem', fontWeight: '700' }}>
+              ฿{Number(shop.price).toLocaleString()}
+            </div>
+            <span style={{ color: '#a08050', fontSize: '0.8rem' }}>ต่อครั้ง</span>
+          </div>
+        </div>
+      </div>
+
+      <hr className="gold-divider" />
+
+      {/* เลือกวันและเวลา */}
+      <h2 style={{ marginBottom: '1.5rem' }}>เลือกวันและเวลา</h2>
+
+      {error && <div className="alert alert-error">{error}</div>}
+
+      {/* เลือกวันที่ */}
+      <div className="form-group" style={{ maxWidth: '300px' }}>
+        <label className="form-label">เลือกวันที่</label>
+        <input
+          type="date"
+          className="form-input"
+          min={today}
+          value={selectedDate}
+          onChange={(e) => setSelectedDate(e.target.value)}
+        />
+      </div>
+
+      {/* แสดง time slots */}
+      {selectedDate && (
+        <div style={{ marginBottom: '1.5rem' }}>
+          <p style={{ color: '#a08050', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            เลือกช่วงเวลา ({slots.length} ช่วงที่ว่าง)
+          </p>
+
+          {slots.length === 0 ? (
+            <p style={{ color: '#a08050' }}>ไม่มีช่วงเวลาว่างในวันนี้</p>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+              {slots.map(slot => (
+                <button
+                  key={slot.id}
+                  onClick={() => setSelectedSlot(slot)}
+                  className="btn"
+                  style={{
+                    padding: '0.5rem 1rem',
+                    background: selectedSlot?.id === slot.id ? '#c9a227' : '#1a1a1a',
+                    color: selectedSlot?.id === slot.id ? '#000' : '#f0e6cc',
+                    border: `1px solid ${selectedSlot?.id === slot.id ? '#c9a227' : '#2a2a2a'}`,
+                    fontSize: '0.9rem',
+                  }}
+                >
+                  {slot.start_time.slice(0, 5)} - {slot.end_time.slice(0, 5)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* หมายเหตุ */}
+      {selectedSlot && (
+        <div className="form-group" style={{ maxWidth: '500px' }}>
+          <label className="form-label">คำถามหรือหมายเหตุ (ไม่บังคับ)</label>
+          <textarea
+            className="form-input"
+            rows="3"
+            placeholder="เช่น ต้องการถามเรื่องความรัก, การงาน..."
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            style={{ resize: 'vertical' }}
+          />
+        </div>
+      )}
+
+      {/* ปุ่มจอง */}
+      {!user ? (
+        <div className="alert" style={{ background: '#1a1000', border: '1px solid #2a1a00', color: '#c9a227' }}>
+          กรุณา <Link to="/login" style={{ color: '#f5d48e' }}>เข้าสู่ระบบ</Link> เพื่อจองคิว
+        </div>
+      ) : (
+        <button
+          onClick={handleBook}
+          className="btn btn-gold"
+          style={{ padding: '0.8rem 2rem', fontSize: '1rem' }}
+          disabled={!selectedSlot || booking}
+        >
+          {booking ? 'กำลังจอง...' : '🔮 จองเลย'}
+        </button>
+      )}
+    </div>
+  );
+}

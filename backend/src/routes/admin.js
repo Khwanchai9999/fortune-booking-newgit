@@ -1,0 +1,239 @@
+// ===================================================
+// routes/admin.js
+// API สำหรับ Admin ดูภาพรวมทั้งระบบ
+// ===================================================
+
+const router = require('express').Router();
+const pool = require('../db');
+const authMiddleware = require('../middleware/auth');
+const roleMiddleware = require('../middleware/role');
+const multer = require('multer');
+
+// ทุก route ในไฟล์นี้ต้องเป็น admin เท่านั้น
+router.use(authMiddleware);
+router.use(roleMiddleware('admin'));
+
+// ตั้งค่า multer สำหรับ admin อัปโหลดรูปร้าน
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => { cb(null, 'uploads/shops/'); },
+  filename: (req, file, cb) => { cb(null, Date.now() + '-' + file.originalname); }
+});
+const fileFilter = (req, file, cb) => {
+  ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)
+    ? cb(null, true)
+    : cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ'), false);
+};
+const upload = multer({ storage, fileFilter, limits: { fileSize: 5 * 1024 * 1024 } });
+
+
+// ===================================================
+// GET /api/admin/stats - ดูสถิติภาพรวมระบบ
+// ===================================================
+router.get('/stats', async (req, res) => {
+  try {
+    const usersStats = await pool.query(`
+      SELECT role, COUNT(*) as count
+      FROM users
+      GROUP BY role
+    `);
+    const shopsCount = await pool.query('SELECT COUNT(*) FROM shops WHERE is_active = true');
+    const bookingsStats = await pool.query(`
+      SELECT status, COUNT(*) as count
+      FROM bookings
+      GROUP BY status
+    `);
+    const revenue = await pool.query(`
+      SELECT SUM(amount) as total
+      FROM payments
+      WHERE status = 'paid'
+    `);
+
+    res.json({
+      users: usersStats.rows,
+      total_shops: shopsCount.rows[0].count,
+      bookings: bookingsStats.rows,
+      total_revenue: revenue.rows[0].total || 0
+    });
+  } catch (err) {
+    console.error('Admin stats error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// GET /api/admin/users - ดูผู้ใช้ทั้งหมด
+// ===================================================
+router.get('/users', async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, email, name, role, phone, created_at FROM users ORDER BY created_at DESC'
+    );
+    res.json({ users: result.rows });
+  } catch (err) {
+    console.error('Admin get users error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// PUT /api/admin/users/:id - แก้ไขข้อมูลผู้ใช้
+// ===================================================
+router.put('/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, role, phone } = req.body;
+
+    // ห้าม admin แก้ตัวเอง
+    if (parseInt(id) === req.user.id) {
+      return res.status(400).json({ message: 'ไม่สามารถแก้ไขบัญชีตัวเองได้' });
+    }
+
+    const updates = [];
+    const params = [];
+    let paramCount = 1;
+
+    if (name)  { updates.push(`name = $${paramCount++}`);  params.push(name); }
+    if (email) { updates.push(`email = $${paramCount++}`); params.push(email); }
+    if (role)  { updates.push(`role = $${paramCount++}`);  params.push(role); }
+    if (phone !== undefined) { updates.push(`phone = $${paramCount++}`); params.push(phone); }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะแก้ไข' });
+    }
+
+    params.push(id);
+    const result = await pool.query(
+      `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount} RETURNING id, email, name, role, phone`,
+      params
+    );
+
+    if (!result.rows[0]) {
+      return res.status(404).json({ message: 'ไม่พบผู้ใช้นี้' });
+    }
+
+    res.json({ message: 'แก้ไขข้อมูลสำเร็จ', user: result.rows[0] });
+  } catch (err) {
+    console.error('Admin update user error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// DELETE /api/admin/users/:id - ลบผู้ใช้
+// ===================================================
+router.delete('/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (parseInt(id) === req.user.id) {
+      return res.status(400).json({ message: 'ไม่สามารถลบบัญชีตัวเองได้' });
+    }
+
+    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    res.json({ message: 'ลบผู้ใช้สำเร็จ' });
+  } catch (err) {
+    console.error('Admin delete user error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// GET /api/admin/shops - ดูร้านทั้งหมด (รวมที่ปิดอยู่)
+// ===================================================
+router.get('/shops', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT s.*, u.name as owner_name, u.email as owner_email
+      FROM shops s
+      JOIN users u ON s.owner_id = u.id
+      ORDER BY s.created_at DESC
+    `);
+    res.json({ shops: result.rows });
+  } catch (err) {
+    console.error('Admin get shops error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// PUT /api/admin/shops/:id - แก้ไขข้อมูลร้าน (Admin)
+// ===================================================
+router.put('/shops/:id', upload.single('image'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, description, category, price, bank_name, bank_account, bank_account_name } = req.body;
+    const image_url = req.file ? `/uploads/shops/${req.file.filename}` : undefined;
+
+    const updates = [];
+    const params = [];
+    let paramCount = 1;
+
+    if (name)        { updates.push(`name = $${paramCount++}`);        params.push(name); }
+    if (description !== undefined) { updates.push(`description = $${paramCount++}`); params.push(description); }
+    if (category)    { updates.push(`category = $${paramCount++}`);    params.push(category); }
+    if (price !== undefined)       { updates.push(`price = $${paramCount++}`);       params.push(price); }
+    if (bank_name !== undefined)   { updates.push(`bank_name = $${paramCount++}`);   params.push(bank_name); }
+    if (bank_account !== undefined){ updates.push(`bank_account = $${paramCount++}`);params.push(bank_account); }
+    if (bank_account_name !== undefined) { updates.push(`bank_account_name = $${paramCount++}`); params.push(bank_account_name); }
+    if (image_url)   { updates.push(`image_url = $${paramCount++}`);   params.push(image_url); }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะแก้ไข' });
+    }
+
+    params.push(id);
+    const result = await pool.query(
+      `UPDATE shops SET ${updates.join(', ')} WHERE id = $${paramCount} RETURNING *`,
+      params
+    );
+
+    if (!result.rows[0]) {
+      return res.status(404).json({ message: 'ไม่พบร้านนี้' });
+    }
+
+    res.json({ message: 'แก้ไขร้านสำเร็จ', shop: result.rows[0] });
+  } catch (err) {
+    console.error('Admin update shop error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// PATCH /api/admin/shops/:id/toggle - เปิด/ปิดร้าน
+// ===================================================
+router.patch('/shops/:id/toggle', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query(
+      'UPDATE shops SET is_active = NOT is_active WHERE id = $1',
+      [id]
+    );
+    res.json({ message: 'เปลี่ยนสถานะร้านสำเร็จ' });
+  } catch (err) {
+    console.error('Toggle shop error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// DELETE /api/admin/shops/:id - ลบร้าน
+// ===================================================
+router.delete('/shops/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query('DELETE FROM shops WHERE id = $1', [id]);
+    res.json({ message: 'ลบร้านสำเร็จ' });
+  } catch (err) {
+    console.error('Admin delete shop error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,383 @@
+// ===================================================
+// pages/dashboard/OwnerDashboard.jsx
+// หน้าจัดการร้านสำหรับเจ้าของร้าน
+// ===================================================
+
+import { useState, useEffect } from 'react';
+import api from '../../api/axios';
+
+export default function OwnerDashboard() {
+  const [shop, setShop] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [slots, setSlots] = useState([]);
+  const [tab, setTab] = useState('bookings');
+  const [loading, setLoading] = useState(true);
+
+  // Form สร้างร้าน — เพิ่ม bank fields
+  const [shopForm, setShopForm] = useState({
+    name: '', description: '', category: '', price: '',
+    bank_name: '', bank_account: '', bank_account_name: ''
+  });
+  const [shopImage, setShopImage] = useState(null);
+  const [shopMsg, setShopMsg] = useState('');
+
+  // Form แก้ไขร้าน
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '', description: '', category: '', price: '',
+    bank_name: '', bank_account: '', bank_account_name: ''
+  });
+  const [editImage, setEditImage] = useState(null);
+  const [editMsg, setEditMsg] = useState('');
+
+  // Form สร้าง slot
+  const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '' });
+  const [slotMsg, setSlotMsg] = useState('');
+
+  useEffect(() => { fetchMyShop(); }, []);
+  useEffect(() => { if (shop) { fetchBookings(); fetchSlots(); } }, [shop]);
+
+  const fetchMyShop = async () => {
+    try {
+      const res = await api.get('/api/shops/my/shop');
+      if (res.data.shops.length > 0) setShop(res.data.shops[0]);
+    } catch { }
+    finally { setLoading(false); }
+  };
+
+  const fetchBookings = async () => {
+    try {
+      const res = await api.get(`/api/bookings/shop/${shop.id}`);
+      setBookings(res.data.bookings);
+    } catch { }
+  };
+
+  const fetchSlots = async () => {
+    try {
+      const res = await api.get(`/api/slots/${shop.id}`);
+      setSlots(res.data.slots);
+    } catch { }
+  };
+
+  // สร้างร้านใหม่
+  const handleCreateShop = async (e) => {
+    e.preventDefault();
+    const formData = new FormData();
+    Object.entries(shopForm).forEach(([k, v]) => formData.append(k, v));
+    if (shopImage) formData.append('image', shopImage);
+    try {
+      const res = await api.post('/api/shops', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setShop(res.data.shop);
+      setShopMsg('✅ สร้างร้านสำเร็จ!');
+    } catch (err) {
+      setShopMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  // เปิดฟอร์มแก้ไขร้าน — โหลดข้อมูลปัจจุบันมาใส่
+  const handleOpenEdit = () => {
+    setEditForm({
+      name: shop.name || '',
+      description: shop.description || '',
+      category: shop.category || '',
+      price: shop.price || '',
+      bank_name: shop.bank_name || '',
+      bank_account: shop.bank_account || '',
+      bank_account_name: shop.bank_account_name || '',
+    });
+    setEditMode(true);
+    setEditMsg('');
+  };
+
+  // บันทึกการแก้ไขร้าน
+  const handleUpdateShop = async (e) => {
+    e.preventDefault();
+    const formData = new FormData();
+    Object.entries(editForm).forEach(([k, v]) => formData.append(k, v));
+    if (editImage) formData.append('image', editImage);
+    try {
+      const res = await api.put(`/api/shops/${shop.id}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setShop(res.data.shop);
+      setEditMode(false);
+      setEditMsg('');
+    } catch (err) {
+      setEditMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  // สร้าง time slot
+  const handleCreateSlot = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/api/slots', { ...slotForm, shop_id: shop.id });
+      setSlotMsg('✅ เพิ่มช่วงเวลาสำเร็จ');
+      setSlotForm({ date: '', start_time: '', end_time: '' });
+      fetchSlots();
+    } catch (err) {
+      setSlotMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  // เปลี่ยนสถานะการจอง
+  const handleUpdateStatus = async (bookingId, status) => {
+    try {
+      await api.patch(`/api/bookings/${bookingId}/status`, { status });
+      fetchBookings();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  if (loading) return <div className="spinner" />;
+
+  // fields สำหรับ form สร้าง/แก้ไขร้าน
+  const shopFields = [
+    { name: 'name',              label: 'ชื่อร้าน',      placeholder: 'เช่น ร้านอาจารย์แมว' },
+    { name: 'category',          label: 'ประเภท',         placeholder: 'เช่น ไพ่ทาโรต์, โหราศาสตร์' },
+    { name: 'price',             label: 'ราคา (บาท)',     placeholder: '500', type: 'number' },
+    { name: 'bank_name',         label: 'ธนาคาร',         placeholder: 'เช่น กสิกรไทย, ไทยพาณิชย์' },
+    { name: 'bank_account',      label: 'เลขบัญชี',      placeholder: 'เช่น 123-4-56789-0' },
+    { name: 'bank_account_name', label: 'ชื่อบัญชี',     placeholder: 'เช่น นาย สมชาย ใจดี' },
+  ];
+
+  return (
+    <div className="container page">
+      <h1 className="page-title">จัดการร้านดูดวง</h1>
+
+      {/* ===== ยังไม่มีร้าน: ฟอร์มสร้างร้าน ===== */}
+      {!shop ? (
+        <div className="card" style={{ maxWidth: '500px' }}>
+          <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✨ สร้างร้านของคุณ</h2>
+          {shopMsg && <div className={`alert ${shopMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{shopMsg}</div>}
+
+          <form onSubmit={handleCreateShop}>
+            {shopFields.map(field => (
+              <div key={field.name} className="form-group">
+                <label className="form-label">{field.label}</label>
+                <input
+                  type={field.type || 'text'}
+                  className="form-input"
+                  placeholder={field.placeholder}
+                  value={shopForm[field.name]}
+                  onChange={(e) => setShopForm(p => ({ ...p, [field.name]: e.target.value }))}
+                  required={['name', 'bank_name', 'bank_account', 'bank_account_name'].includes(field.name)}
+                />
+              </div>
+            ))}
+
+            <div className="form-group">
+              <label className="form-label">คำอธิบายร้าน</label>
+              <textarea className="form-input" rows="3"
+                value={shopForm.description}
+                onChange={(e) => setShopForm(p => ({ ...p, description: e.target.value }))} />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">รูปหน้าปกร้าน</label>
+              <input type="file" accept="image/*" className="form-input"
+                onChange={(e) => setShopImage(e.target.files[0])} />
+            </div>
+
+            <button type="submit" className="btn btn-gold" style={{ width: '100%', padding: '0.8rem' }}>
+              สร้างร้าน
+            </button>
+          </form>
+        </div>
+
+      ) : editMode ? (
+        /* ===== ฟอร์มแก้ไขร้าน ===== */
+        <div className="card" style={{ maxWidth: '500px' }}>
+          <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✏️ แก้ไขข้อมูลร้าน</h2>
+          {editMsg && <div className="alert alert-error">{editMsg}</div>}
+
+          <form onSubmit={handleUpdateShop}>
+            {shopFields.map(field => (
+              <div key={field.name} className="form-group">
+                <label className="form-label">{field.label}</label>
+                <input
+                  type={field.type || 'text'}
+                  className="form-input"
+                  placeholder={field.placeholder}
+                  value={editForm[field.name]}
+                  onChange={(e) => setEditForm(p => ({ ...p, [field.name]: e.target.value }))}
+                />
+              </div>
+            ))}
+
+            <div className="form-group">
+              <label className="form-label">คำอธิบายร้าน</label>
+              <textarea className="form-input" rows="3"
+                value={editForm.description}
+                onChange={(e) => setEditForm(p => ({ ...p, description: e.target.value }))} />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">รูปหน้าปกร้าน (เว้นว่างถ้าไม่เปลี่ยน)</label>
+              <input type="file" accept="image/*" className="form-input"
+                onChange={(e) => setEditImage(e.target.files[0])} />
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.8rem' }}>
+              <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>
+                💾 บันทึก
+              </button>
+              <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }}
+                onClick={() => setEditMode(false)}>
+                ยกเลิก
+              </button>
+            </div>
+          </form>
+        </div>
+
+      ) : (
+        /* ===== มีร้านแล้ว: แสดงข้อมูลและ tabs ===== */
+        <>
+          {/* ข้อมูลร้าน */}
+          <div className="card" style={{ marginBottom: '1.5rem', borderColor: '#c9a227' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.3rem' }}>{shop.name}</h2>
+                <p style={{ color: '#a08050' }}>{shop.category} | ฿{Number(shop.price).toLocaleString()}</p>
+                {/* แสดงข้อมูลธนาคาร */}
+                {shop.bank_name && (
+                  <p style={{ color: '#a08050', fontSize: '0.85rem', marginTop: '0.4rem' }}>
+                    🏦 {shop.bank_name} | {shop.bank_account} | {shop.bank_account_name}
+                  </p>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <span className={`badge ${shop.is_active ? 'badge-confirmed' : 'badge-canceled'}`}>
+                  {shop.is_active ? 'เปิดอยู่' : 'ปิดอยู่'}
+                </span>
+                <button className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.85rem' }}
+                  onClick={handleOpenEdit}>
+                  ✏️ แก้ไขร้าน
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Tab Navigation */}
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
+            {[
+              { key: 'bookings', label: `📅 การจอง (${bookings.length})` },
+              { key: 'slots',    label: `🕐 จัดการเวลา` },
+            ].map(t => (
+              <button key={t.key} onClick={() => setTab(t.key)}
+                className={`btn ${tab === t.key ? 'btn-gold' : 'btn-outline'}`}
+                style={{ padding: '0.5rem 1.2rem' }}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab: รายการจอง */}
+          {tab === 'bookings' && (
+            <div>
+              {bookings.length === 0 ? (
+                <p style={{ color: '#a08050', textAlign: 'center', padding: '2rem' }}>ยังไม่มีการจอง</p>
+              ) : (
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                  {bookings.map(b => (
+                    <div key={b.id} className="card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div>
+                          <p style={{ fontWeight: '600' }}>👤 {b.customer_name}</p>
+                          <p style={{ color: '#a08050', fontSize: '0.85rem' }}>{b.customer_phone}</p>
+                          <p style={{ marginTop: '0.5rem' }}>📅 {b.date} | 🕐 {b.start_time?.slice(0,5)}</p>
+                          {b.note && <p style={{ color: '#a08050', fontSize: '0.85rem', marginTop: '0.3rem' }}>📝 {b.note}</p>}
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                          <span className={`badge badge-${b.status}`}>{b.status}</span>
+                          {b.slip_url && (
+                            <a href={`${import.meta.env.VITE_API_URL}${b.slip_url}`} target="_blank"
+                              className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                              ดูสลิป
+                            </a>
+                          )}
+                          {b.status === 'confirmed' && (
+                            <button onClick={() => handleUpdateStatus(b.id, 'completed')}
+                              className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                              เสร็จสิ้น
+                            </button>
+                          )}
+                          {b.status === 'pending' && (
+                            <button onClick={() => handleUpdateStatus(b.id, 'canceled')}
+                              className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                              ยกเลิก
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab: จัดการเวลา */}
+          {tab === 'slots' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+
+              {/* Form เพิ่มเวลา */}
+              <div className="card">
+                <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>➕ เพิ่มช่วงเวลา</h3>
+                {slotMsg && <div className={`alert ${slotMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{slotMsg}</div>}
+
+                <form onSubmit={handleCreateSlot}>
+                  <div className="form-group">
+                    <label className="form-label">วันที่</label>
+                    <input type="date" className="form-input"
+                      min={new Date().toISOString().split('T')[0]}
+                      value={slotForm.date}
+                      onChange={(e) => setSlotForm(p => ({ ...p, date: e.target.value }))} required />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">เวลาเริ่ม</label>
+                    <input type="time" className="form-input"
+                      value={slotForm.start_time}
+                      onChange={(e) => setSlotForm(p => ({ ...p, start_time: e.target.value }))} required />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">เวลาสิ้นสุด</label>
+                    <input type="time" className="form-input"
+                      value={slotForm.end_time}
+                      onChange={(e) => setSlotForm(p => ({ ...p, end_time: e.target.value }))} required />
+                  </div>
+                  <button type="submit" className="btn btn-gold" style={{ width: '100%' }}>เพิ่ม</button>
+                </form>
+              </div>
+
+              {/* รายการ slots */}
+              <div className="card">
+                <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>🕐 ช่วงเวลาที่เปิดอยู่</h3>
+                {slots.length === 0 ? (
+                  <p style={{ color: '#a08050', fontSize: '0.9rem' }}>ยังไม่มีช่วงเวลา</p>
+                ) : (
+                  <div style={{ display: 'grid', gap: '0.5rem', maxHeight: '400px', overflowY: 'auto' }}>
+                    {slots.map(slot => (
+                      <div key={slot.id} style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                        padding: '0.5rem 0.8rem', background: '#111', borderRadius: '6px',
+                      }}>
+                        <span style={{ fontSize: '0.9rem' }}>
+                          {slot.date} | {slot.start_time?.slice(0,5)}-{slot.end_time?.slice(0,5)}
+                        </span>
+                        <button
+                          onClick={async () => { await api.delete(`/api/slots/${slot.id}`); fetchSlots(); }}
+                          style={{ background: 'none', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '1rem' }}>
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

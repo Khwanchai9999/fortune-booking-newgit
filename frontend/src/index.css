@@ -1,0 +1,169 @@
+/* ===================================================
+   index.css - สไตล์หลักของเว็บ ธีมทองหรูหรา
+   =================================================== */
+
+/* นำเข้า Google Fonts */
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Sarabun:wght@300;400;500;600&display=swap');
+
+/* ตัวแปรสีธีมทอง */
+:root {
+  --gold-light: #f5d48e;
+  --gold:       #c9a227;
+  --gold-dark:  #8b6914;
+  --black:      #0a0a0a;
+  --dark:       #111111;
+  --dark-2:     #1a1a1a;
+  --dark-3:     #222222;
+  --text-light: #f0e6cc;
+  --text-muted: #a08050;
+  --border:     #2a2a2a;
+  --error:      #e74c3c;
+  --success:    #27ae60;
+}
+
+/* Reset และ Base */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Sarabun', sans-serif;
+  background-color: var(--black);
+  color: var(--text-light);
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* ===== Typography ===== */
+h1, h2, h3 {
+  font-family: 'Cinzel', serif;
+  color: var(--gold);
+  letter-spacing: 0.05em;
+}
+
+/* ===== Scrollbar ===== */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--dark); }
+::-webkit-scrollbar-thumb { background: var(--gold-dark); border-radius: 3px; }
+
+/* ===== Utility Classes ===== */
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+/* ===== Card ===== */
+.card {
+  background: var(--dark-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.card:hover {
+  border-color: var(--gold-dark);
+}
+
+/* ===== Buttons ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.5rem;
+  border-radius: 8px;
+  font-family: 'Sarabun', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: none;
+  transition: all 0.2s;
+  text-decoration: none;
+}
+.btn-gold {
+  background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+  color: var(--black);
+  font-weight: 600;
+}
+.btn-gold:hover { filter: brightness(1.15); transform: translateY(-1px); }
+.btn-outline {
+  background: transparent;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+}
+.btn-outline:hover { background: var(--gold); color: var(--black); }
+.btn-danger { background: var(--error); color: white; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ===== Form Inputs ===== */
+.form-group { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 1rem; }
+.form-label { font-size: 0.9rem; color: var(--gold-light); }
+.form-input {
+  padding: 0.7rem 1rem;
+  background: var(--dark-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-light);
+  font-family: 'Sarabun', sans-serif;
+  font-size: 0.95rem;
+  transition: border-color 0.2s;
+}
+.form-input:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+.form-input::placeholder { color: var(--text-muted); }
+
+/* ===== Badge / Status ===== */
+.badge {
+  display: inline-block;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.badge-pending  { background: #3a2f00; color: #f0c040; }
+.badge-confirmed { background: #0a2a0a; color: #4caf50; }
+.badge-canceled { background: #2a0a0a; color: #e74c3c; }
+.badge-completed { background: #0a1a2a; color: #64b5f6; }
+.badge-paid     { background: #0a2a0a; color: #4caf50; }
+.badge-failed   { background: #2a0a0a; color: #e74c3c; }
+.badge-refunded { background: #1a0a2a; color: #9c88ff; }
+
+/* ===== Gold Divider ===== */
+.gold-divider {
+  border: none;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  margin: 1.5rem 0;
+}
+
+/* ===== Loading Spinner ===== */
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--border);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 2rem auto;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ===== Alert ===== */
+.alert {
+  padding: 0.8rem 1rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+.alert-error   { background: #2a0a0a; border: 1px solid #e74c3c; color: #e74c3c; }
+.alert-success { background: #0a2a0a; border: 1px solid #27ae60; color: #27ae60; }
+
+/* ===== Grid ===== */
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 1.5rem; }
+
+/* ===== Page Layout ===== */
+.page { padding: 2rem 0; min-height: calc(100vh - 70px); }
+.page-title { font-size: 2rem; margin-bottom: 0.5rem; }
+.page-subtitle { color: var(--text-muted); margin-bottom: 2rem; }
