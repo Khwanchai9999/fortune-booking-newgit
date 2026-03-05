@@ -1,6 +1,6 @@
 // ===================================================
 // routes/payments.js
-// จัดการ API เกี่ยวกับการชำระเงินแบบอัปโหลดสลิป
+// จัดการ API เกี่ยวกับการชำระเงินแบบอัปโหลดสลิป และบัตรจำลอง
 // ===================================================
 
 const router = require('express').Router();
@@ -15,16 +15,14 @@ const { sendLineMessage, messages } = require('../services/line');
 // ===================================================
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, 'uploads/slips/'); // บันทึกในโฟลเดอร์ uploads/slips/
+    cb(null, 'uploads/slips/');
   },
   filename: (req, file, cb) => {
-    // ตั้งชื่อไฟล์ใหม่เพื่อไม่ให้ชนกัน
     const ext = file.originalname.split('.').pop();
     cb(null, `slip-${Date.now()}.${ext}`);
   }
 });
 
-// กรองเฉพาะไฟล์รูปภาพ (OWASP A05)
 const fileFilter = (req, file, cb) => {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
   if (allowedTypes.includes(file.mimetype)) {
@@ -37,7 +35,7 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({
   storage,
   fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 } // สูงสุด 5MB
+  limits: { fileSize: 5 * 1024 * 1024 }
 });
 
 
@@ -48,7 +46,6 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
   try {
     const { bookingId } = req.params;
 
-    // ตรวจสิทธิ์: ดูได้เฉพาะการจองของตัวเอง หรือเจ้าของร้าน
     const payment = await pool.query(
       `SELECT p.*, b.customer_id, s.owner_id
        FROM payments p
@@ -64,7 +61,6 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
 
     const p = payment.rows[0];
 
-    // ตรวจสิทธิ์: ต้องเป็นลูกค้าเจ้าของหรือเจ้าของร้านหรือ admin
     if (req.user.role === 'customer' && p.customer_id !== req.user.id) {
       return res.status(403).json({ message: 'คุณไม่มีสิทธิ์ดูข้อมูลนี้' });
     }
@@ -86,17 +82,105 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
 router.post('/:bookingId/slip',
   authMiddleware,
   roleMiddleware('customer'),
-  upload.single('slip'), // รับไฟล์ชื่อ 'slip' 1 ไฟล์
+  upload.single('slip'),
   async (req, res) => {
     try {
       const { bookingId } = req.params;
 
-      // ตรวจว่ามีไฟล์ที่อัปโหลดไหม
       if (!req.file) {
         return res.status(400).json({ message: 'กรุณาอัปโหลดสลิป' });
       }
 
-      // ตรวจว่าการจองนี้เป็นของลูกค้าคนนี้
+      const booking = await pool.query(
+        'SELECT customer_id, status FROM bookings WHERE id = $1',
+        [bookingId]
+      );
+
+      if (!booking.rows[0]) {
+        return res.status(404).json({ message: 'ไม่พบการจองนี้' });
+      }
+
+      if (booking.rows[0].customer_id !== req.user.id) {
+        return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
+      }
+
+      if (booking.rows[0].status === 'canceled') {
+        return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
+      }
+
+      const slip_url = `/uploads/slips/${req.file.filename}`;
+      const now = new Date();
+
+      await pool.query(
+        `UPDATE payments
+         SET slip_url = $1, status = 'paid', paid_at = $2
+         WHERE booking_id = $3`,
+        [slip_url, now, bookingId]
+      );
+
+      await pool.query(
+        "UPDATE bookings SET status = 'confirmed' WHERE id = $1",
+        [bookingId]
+      );
+
+      const customerData = await pool.query(
+        `SELECT u.line_user_id, s.name as shop_name, ts.date, ts.start_time
+         FROM bookings b
+         JOIN users u ON b.customer_id = u.id
+         JOIN shops s ON b.shop_id = s.id
+         JOIN time_slots ts ON b.slot_id = ts.id
+         WHERE b.id = $1`,
+        [bookingId]
+      );
+
+      if (customerData.rows[0]) {
+        const { line_user_id, shop_name, date, start_time } = customerData.rows[0];
+        sendLineMessage(line_user_id, messages.paymentReceived(shop_name, date, start_time));
+      }
+
+      await pool.query(
+        'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+        [req.user.id, 'ได้รับการชำระเงินแล้ว! การจองได้รับการยืนยัน 🎉']
+      );
+
+      res.json({ message: 'อัปโหลดสลิปสำเร็จ! การจองได้รับการยืนยัน', slip_url });
+
+    } catch (err) {
+      console.error('Upload slip error:', err);
+      res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+    }
+  }
+);
+
+
+// ===================================================
+// POST /api/payments/:bookingId/card - จ่ายด้วยบัตรจำลอง
+// ===================================================
+router.post('/:bookingId/card',
+  authMiddleware,
+  roleMiddleware('customer'),
+  async (req, res) => {
+    try {
+      const { bookingId } = req.params;
+      const { card_number, card_name, expiry, cvv } = req.body;
+
+      // ตรวจว่ากรอกข้อมูลครบ
+      if (!card_number || !card_name || !expiry || !cvv) {
+        return res.status(400).json({ message: 'กรุณากรอกข้อมูลบัตรให้ครบ' });
+      }
+
+      // ตรวจรูปแบบเลขบัตร (16 หลัก)
+      const cleanCard = card_number.replace(/\s/g, '');
+      if (cleanCard.length !== 16 || !/^\d+$/.test(cleanCard)) {
+        return res.status(400).json({ message: 'เลขบัตรต้องมี 16 หลัก' });
+      }
+
+      // ตรวจ CVV (3-4 หลัก)
+      if (!/^\d{3,4}$/.test(cvv)) {
+        return res.status(400).json({ message: 'CVV ไม่ถูกต้อง' });
+      }
+
+      // ตรวจการจอง
       const booking = await pool.query(
         'SELECT customer_id, status FROM bookings WHERE id = $1',
         [bookingId]
@@ -115,15 +199,24 @@ router.post('/:bookingId/slip',
         return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
       }
 
-      // บันทึก path ของสลิปและเปลี่ยนสถานะเป็น paid
-      const slip_url = `/uploads/slips/${req.file.filename}`;
+      // จำลองการประมวลผลบัตร
+      // บัตรที่ขึ้นต้นด้วย 0000 = ล้มเหลวเสมอ (สำหรับทดสอบ error)
+      const isForceFail = cleanCard.startsWith('0000');
+      const isSuccess = !isForceFail && Math.random() > 0.1; // 90% สำเร็จ
+
+      if (!isSuccess) {
+        return res.status(402).json({ message: 'บัตรถูกปฏิเสธ กรุณาตรวจสอบข้อมูลบัตรหรือใช้บัตรอื่น' });
+      }
+
+      // บันทึกการชำระเงิน (เก็บแค่ 4 หลักท้าย ไม่เก็บเลขจริง - OWASP A02)
+      const last4 = cleanCard.slice(-4);
       const now = new Date();
 
       await pool.query(
         `UPDATE payments
-         SET slip_url = $1, status = 'paid', paid_at = $2
+         SET status = 'paid', paid_at = $1, slip_url = $2
          WHERE booking_id = $3`,
-        [slip_url, now, bookingId]
+        [now, `/card-payment/****${last4}`, bookingId]
       );
 
       // เปลี่ยนสถานะการจองเป็น confirmed
@@ -132,7 +225,7 @@ router.post('/:bookingId/slip',
         [bookingId]
       );
 
-      // แจ้งเตือนลูกค้าผ่าน LINE
+      // แจ้งเตือน LINE
       const customerData = await pool.query(
         `SELECT u.line_user_id, s.name as shop_name, ts.date, ts.start_time
          FROM bookings b
@@ -151,16 +244,13 @@ router.post('/:bookingId/slip',
       // สร้าง notification ในระบบ
       await pool.query(
         'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
-        [req.user.id, 'ได้รับการชำระเงินแล้ว! การจองได้รับการยืนยัน 🎉']
+        [req.user.id, `ชำระเงินด้วยบัตร ****${last4} สำเร็จ! การจองได้รับการยืนยัน 🎉`]
       );
 
-      res.json({
-        message: 'อัปโหลดสลิปสำเร็จ! การจองได้รับการยืนยัน',
-        slip_url
-      });
+      res.json({ message: 'ชำระเงินสำเร็จ!', last4 });
 
     } catch (err) {
-      console.error('Upload slip error:', err);
+      console.error('Card payment error:', err);
       res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
     }
   }
@@ -169,7 +259,6 @@ router.post('/:bookingId/slip',
 
 // ===================================================
 // PATCH /api/payments/:id/status - เจ้าของร้านอัปเดตสถานะ
-// เช่น ถ้าสลิปไม่ถูกต้องให้ failed หรือ refunded
 // ===================================================
 router.patch('/:id/status',
   authMiddleware,

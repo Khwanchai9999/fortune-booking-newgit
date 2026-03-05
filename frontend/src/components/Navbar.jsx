@@ -1,7 +1,5 @@
 // ===================================================
 // components/Navbar.jsx
-// แถบนำทางด้านบนของเว็บ
-// แสดง menu ต่างกันตาม role ของผู้ใช้
 // ===================================================
 
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,24 +8,28 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 
 export default function Navbar() {
-  const { user, logout } = useAuth(); // ดึงข้อมูล user และฟังก์ชัน logout
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const [unreadCount, setUnreadCount] = useState(0); // จำนวนแจ้งเตือนที่ยังไม่อ่าน
-  const [menuOpen, setMenuOpen] = useState(false);   // สำหรับ mobile menu
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  // ดึงจำนวนการแจ้งเตือนที่ยังไม่อ่าน
   useEffect(() => {
     if (user) {
       api.get('/api/notifications')
         .then(res => setUnreadCount(res.data.unread_count || 0))
-        .catch(() => {}); // ถ้า error ก็ไม่ต้องทำอะไร
+        .catch(() => {});
     }
   }, [user]);
 
-  // ฟังก์ชัน logout
   const handleLogout = () => {
     logout();
     navigate('/');
+  };
+
+  // แสดง role เป็นภาษาไทย
+  const roleLabel = {
+    customer: { text: '👤 ลูกค้า',        color: '#22c55e' },
+    owner:    { text: '🏪 เจ้าของร้าน',   color: '#f59e0b' },
+    admin:    { text: '👑 แอดมิน',         color: '#e74c3c' },
   };
 
   return (
@@ -47,12 +49,7 @@ export default function Navbar() {
       {/* โลโก้ */}
       <Link to="/" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <span style={{ fontSize: '1.5rem' }}>🔮</span>
-        <span style={{
-          fontFamily: 'Cinzel, serif',
-          fontSize: '1.2rem',
-          color: '#c9a227',
-          fontWeight: '700',
-        }}>
+        <span style={{ fontFamily: 'Cinzel, serif', fontSize: '1.2rem', color: '#c9a227', fontWeight: '700' }}>
           Fortune Booking
         </span>
       </Link>
@@ -60,7 +57,7 @@ export default function Navbar() {
       {/* เมนู */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
 
-        {/* ถ้าไม่ได้ล็อกอิน */}
+        {/* ไม่ได้ล็อกอิน */}
         {!user && (
           <>
             <Link to="/login" className="btn btn-outline" style={{ padding: '0.4rem 1rem' }}>
@@ -72,30 +69,20 @@ export default function Navbar() {
           </>
         )}
 
-        {/* ถ้าล็อกอินแล้ว */}
+        {/* ล็อกอินแล้ว */}
         {user && (
           <>
             {/* ปุ่มแจ้งเตือน */}
             <Link to="/notifications" style={{
-              position: 'relative',
-              color: '#c9a227',
-              textDecoration: 'none',
-              fontSize: '1.3rem',
+              position: 'relative', color: '#c9a227',
+              textDecoration: 'none', fontSize: '1.3rem',
             }}>
               🔔
-              {/* badge จำนวนที่ยังไม่อ่าน */}
               {unreadCount > 0 && (
                 <span style={{
-                  position: 'absolute',
-                  top: '-5px',
-                  right: '-8px',
-                  background: '#e74c3c',
-                  color: 'white',
-                  borderRadius: '999px',
-                  fontSize: '0.65rem',
-                  padding: '0 5px',
-                  minWidth: '18px',
-                  textAlign: 'center',
+                  position: 'absolute', top: '-5px', right: '-8px',
+                  background: '#e74c3c', color: 'white', borderRadius: '999px',
+                  fontSize: '0.65rem', padding: '0 5px', minWidth: '18px', textAlign: 'center',
                 }}>
                   {unreadCount}
                 </span>
@@ -119,15 +106,29 @@ export default function Navbar() {
               </Link>
             )}
 
-            {/* ชื่อ user + logout */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ color: '#a08050', fontSize: '0.9rem' }}>
-                สวัสดี, {user.name}
+            {/* Badge แสดง role */}
+            {roleLabel[user.role] && (
+              <span style={{
+                background: '#1a1a1a',
+                border: `1px solid ${roleLabel[user.role].color}`,
+                color: roleLabel[user.role].color,
+                borderRadius: '999px',
+                padding: '0.2rem 0.7rem',
+                fontSize: '0.75rem',
+                fontWeight: '600',
+              }}>
+                {roleLabel[user.role].text}
               </span>
-              <button onClick={handleLogout} className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.85rem' }}>
-                ออกจากระบบ
-              </button>
-            </div>
+            )}
+
+            {/* ชื่อ user */}
+            <span style={{ color: '#a08050', fontSize: '0.9rem' }}>
+              สวัสดี, {user.name}
+            </span>
+
+            <button onClick={handleLogout} className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.85rem' }}>
+              ออกจากระบบ
+            </button>
           </>
         )}
       </div>
