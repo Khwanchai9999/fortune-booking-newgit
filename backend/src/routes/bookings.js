@@ -221,11 +221,11 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
     // ลูกค้ายกเลิกได้เฉพาะการจองตัวเอง
     // เจ้าของร้านยืนยัน/เสร็จสิ้นได้เฉพาะร้านตัวเอง
     if (req.user.role === 'customer') {
-      if (booking.customer_id !== req.user.id || status !== 'canceled') {
+      if (Number(booking.customer_id) !== Number(req.user.id) || status !== 'canceled') {
         return res.status(403).json({ message: 'ลูกค้ายกเลิกได้เท่านั้น' });
       }
     } else if (req.user.role === 'owner') {
-      if (booking.owner_id !== req.user.id) {
+      if (Number(booking.owner_id) !== Number(req.user.id)) {
         return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
       }
     }
