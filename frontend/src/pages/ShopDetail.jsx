@@ -68,8 +68,15 @@ export default function ShopDetail() {
       });
 
       // จองสำเร็จ ไปหน้าชำระเงิน
+      // แปลง date ให้เป็น YYYY-MM-DD ตัด timezone ออก
+      const slotForCheckout = {
+        ...selectedSlot,
+        date: selectedSlot.date
+          ? String(selectedSlot.date).slice(0, 10)
+          : selectedDate,
+      };
       navigate(`/checkout/${res.data.booking.id}`, {
-        state: { booking: res.data.booking, shop, slot: selectedSlot }
+        state: { booking: res.data.booking, shop, slot: slotForCheckout }
       });
 
     } catch (err) {
