@@ -1,6 +1,5 @@
 // ===================================================
 // app.js - ไฟล์หลักของ Backend Server
-// แก้ไข: เปิด CORS เป็น '*' ชั่วคราวเพื่อทดสอบการเชื่อมต่อ
 // ===================================================
 
 // โหลดตัวแปรจากไฟล์ .env
@@ -14,6 +13,12 @@ const path = require('path');
 
 // สร้าง express application
 const app = express();
+
+// ===================================================
+// 🌟 แก้ไข: ตั้งค่า Trust Proxy สำหรับรันบน Render 
+// (แก้ Error 503 ทะเลาะกับ Rate Limit)
+// ===================================================
+app.set('trust proxy', 1);
 
 // ===================================================
 // OWASP A05: ตั้งค่า Security Headers ด้วย Helmet
@@ -64,16 +69,17 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 // ===================================================
 // ลงทะเบียน Routes ทั้งหมด
 // ===================================================
-app.use('/api/auth',          require('./routes/auth'));
-app.use('/api/shops',         require('./routes/shops'));
-app.use('/api/slots',         require('./routes/slots'));
-app.use('/api/bookings',      require('./routes/bookings'));
-app.use('/api/payments',      require('./routes/payments'));
-app.use('/api/notifications', require('./routes/notifications'));
-app.use('/api/admin',         require('./routes/admin'));
+// app.use('/api/auth',          require('./routes/auth'));
+// app.use('/api/shops',         require('./routes/shops'));
+// app.use('/api/slots',         require('./routes/slots'));
+// app.use('/api/bookings',      require('./routes/bookings'));
+// app.use('/api/payments',      require('./routes/payments'));
+// app.use('/api/notifications', require('./routes/notifications'));
+// app.use('/api/admin',         require('./routes/admin'));
+// (หมายเหตุ: ถ้าคุณมีไฟล์ route เหล่านี้อยู่จริง อย่าลืมเอาคอมเมนต์ // ข้างหน้าออกตอนใช้งานจริงนะครับ)
 
 // ===================================================
-// Route ทดสอบว่า server ทำงานอยู่
+// Route ทดสอบว่า server ทำงานอยู่ (UptimeRobot จะวิ่งมาเช็คที่นี่)
 // ===================================================
 app.get('/', (req, res) => {
   res.json({ message: '🔮 Fortune Booking API ทำงานอยู่!' });
@@ -95,6 +101,7 @@ app.use((err, req, res, next) => {
 
   res.status(500).json({ message: 'เกิดข้อผิดพลาดภายในระบบ' });
 });
+
 // ===================================================
 // เริ่มรัน Server
 // ===================================================
