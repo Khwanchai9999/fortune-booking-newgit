@@ -11,12 +11,11 @@ import api from '../api/axios';
 const CATEGORIES = ['ทั้งหมด', 'ไพ่ทาโรต์', 'โหราศาสตร์', 'ดูลายมือ', 'ดูไพ่ยิปซี', 'ฮวงจุ้ย'];
 
 export default function Home() {
-  const [shops, setShops] = useState([]);           // รายการร้านทั้งหมด
-  const [loading, setLoading] = useState(true);     // กำลังโหลดอยู่ไหม
-  const [category, setCategory] = useState('ทั้งหมด'); // ประเภทที่เลือก
-  const [error, setError] = useState('');           // ข้อความ error
+  const [shops, setShops] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [category, setCategory] = useState('ทั้งหมด');
+  const [error, setError] = useState('');
 
-  // โหลดร้านเมื่อ component แสดงผล หรือเมื่อเปลี่ยน category
   useEffect(() => {
     fetchShops();
   }, [category]);
@@ -24,7 +23,6 @@ export default function Home() {
   const fetchShops = async () => {
     try {
       setLoading(true);
-      // ถ้าเลือก "ทั้งหมด" ไม่ต้องส่ง category
       const params = category !== 'ทั้งหมด' ? { category } : {};
       const res = await api.get('/api/shops', { params });
       setShops(res.data.shops);
@@ -51,8 +49,6 @@ export default function Home() {
         <p style={{ color: '#a08050', fontSize: '1.1rem', maxWidth: '500px', margin: '0 auto 2rem' }}>
           ค้นพบหมอดูที่ใช่สำหรับคุณ จองคิวง่ายๆ ได้เลยทันที
         </p>
-
-        {/* ดาว decorative */}
         <div style={{ color: '#c9a227', letterSpacing: '0.5rem', fontSize: '1.2rem' }}>
           ✦ ✦ ✦
         </div>
@@ -75,13 +71,9 @@ export default function Home() {
           ))}
         </div>
 
-        {/* แสดง error */}
         {error && <div className="alert alert-error">{error}</div>}
-
-        {/* Loading */}
         {loading && <div className="spinner" />}
 
-        {/* รายการร้าน */}
         {!loading && shops.length === 0 && (
           <div style={{ textAlign: 'center', padding: '4rem', color: '#a08050' }}>
             <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🌙</div>
@@ -116,7 +108,7 @@ function ShopCard({ shop }) {
       }}>
         {shop.image_url ? (
           <img
-            src={`${import.meta.env.VITE_API_URL}${shop.image_url}`}
+            src={shop.image_url.startsWith('http') ? shop.image_url : `${import.meta.env.VITE_API_URL}${shop.image_url}`} // ← แก้แล้ว
             alt={shop.name}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
