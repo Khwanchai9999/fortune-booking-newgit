@@ -31,8 +31,12 @@ export default function OwnerDashboard() {
   const [editMsg, setEditMsg] = useState('');
 
   // Form สร้าง slot
-  const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '' });
+  const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
   const [slotMsg, setSlotMsg] = useState('');
+
+  // Reject modal
+  const [rejectModal, setRejectModal] = useState({ open: false, paymentId: null });
+  const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => { fetchMyShop(); }, []);
   useEffect(() => { if (shop) { fetchBookings(); fetchSlots(); } }, [shop]);
@@ -111,10 +115,32 @@ export default function OwnerDashboard() {
     try {
       await api.post('/api/slots', { ...slotForm, shop_id: shop.id });
       setSlotMsg('✅ เพิ่มช่วงเวลาสำเร็จ');
-      setSlotForm({ date: '', start_time: '', end_time: '' });
+      setSlotForm({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
       fetchSlots();
     } catch (err) {
       setSlotMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  // อนุมัติสลิป
+  const handleApprovePayment = async (paymentId) => {
+    try {
+      await api.patch(`/api/payments/${paymentId}/approve`);
+      fetchBookings();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  // ปฏิเสธสลิป
+  const handleRejectPayment = async () => {
+    try {
+      await api.patch(`/api/payments/${rejectModal.paymentId}/reject`, { reason: rejectReason });
+      setRejectModal({ open: false, paymentId: null });
+      setRejectReason('');
+      fetchBookings();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
     }
   };
 
@@ -286,14 +312,31 @@ export default function OwnerDashboard() {
                           <p style={{ color: '#a08050', fontSize: '0.85rem' }}>{b.customer_phone}</p>
                           <p style={{ marginTop: '0.5rem' }}>📅 {b.date} | 🕐 {b.start_time?.slice(0,5)}</p>
                           {b.note && <p style={{ color: '#a08050', fontSize: '0.85rem', marginTop: '0.3rem' }}>📝 {b.note}</p>}
+                          {/* แสดงสถานะการชำระเงิน */}
+                          <p style={{ fontSize: '0.82rem', marginTop: '0.3rem', color: b.payment_status === 'reviewing' ? '#f39c12' : b.payment_status === 'paid' ? '#27ae60' : '#a08050' }}>
+                            💳 {b.payment_status === 'reviewing' ? '⏳ รออนุมัติสลิป' : b.payment_status === 'paid' ? '✅ ชำระแล้ว' : b.payment_status === 'pending' ? 'ยังไม่ชำระ' : b.payment_status}
+                          </p>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                           <span className={`badge badge-${b.status}`}>{b.status}</span>
                           {b.slip_url && (
-                            <a href={`${import.meta.env.VITE_API_URL}${b.slip_url}`} target="_blank"
+                            <a href={b.slip_url} target="_blank"
                               className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
-                              ดูสลิป
+                              🖼 ดูสลิป
                             </a>
+                          )}
+                          {/* ปุ่มอนุมัติ/ปฏิเสธสลิป เมื่อสถานะเป็น reviewing */}
+                          {b.payment_status === 'reviewing' && (
+                            <>
+                              <button onClick={() => handleApprovePayment(b.payment_id)}
+                                className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                                ✅ อนุมัติสลิป
+                              </button>
+                              <button onClick={() => setRejectModal({ open: true, paymentId: b.payment_id })}
+                                className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                                ❌ ปฏิเสธ
+                              </button>
+                            </>
                           )}
                           {b.status === 'confirmed' && (
                             <button onClick={() => handleUpdateStatus(b.id, 'completed')}
@@ -301,7 +344,7 @@ export default function OwnerDashboard() {
                               เสร็จสิ้น
                             </button>
                           )}
-                          {b.status === 'pending' && (
+                          {b.status === 'pending' && b.payment_status !== 'reviewing' && (
                             <button onClick={() => handleUpdateStatus(b.id, 'canceled')}
                               className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                               ยกเลิก
@@ -345,6 +388,20 @@ export default function OwnerDashboard() {
                       value={slotForm.end_time}
                       onChange={(e) => setSlotForm(p => ({ ...p, end_time: e.target.value }))} required />
                   </div>
+                  <div className="form-group">
+                    <label className="form-label">⏰ แจ้งเตือนล่วงหน้า</label>
+                    <select className="form-input"
+                      value={slotForm.reminder_minutes}
+                      onChange={(e) => setSlotForm(p => ({ ...p, reminder_minutes: e.target.value }))}>
+                      <option value="30">30 นาทีก่อน</option>
+                      <option value="60">1 ชั่วโมงก่อน</option>
+                      <option value="120">2 ชั่วโมงก่อน</option>
+                      <option value="180">3 ชั่วโมงก่อน</option>
+                      <option value="360">6 ชั่วโมงก่อน</option>
+                      <option value="720">12 ชั่วโมงก่อน</option>
+                      <option value="1440">1 วันก่อน</option>
+                    </select>
+                  </div>
                   <button type="submit" className="btn btn-gold" style={{ width: '100%' }}>เพิ่ม</button>
                 </form>
               </div>
@@ -377,6 +434,34 @@ export default function OwnerDashboard() {
             </div>
           )}
         </>
+      )}
+
+      {/* Modal ปฏิเสธสลิป */}
+      {rejectModal.open && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div className="card" style={{ width: '100%', maxWidth: '400px' }}>
+            <h3 style={{ marginBottom: '1rem' }}>❌ ปฏิเสธสลิป</h3>
+            <div className="form-group">
+              <label className="form-label">เหตุผล (ไม่บังคับ)</label>
+              <input type="text" className="form-input"
+                placeholder="เช่น สลิปไม่ชัดเจน, ยอดเงินไม่ถูกต้อง"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)} />
+            </div>
+            <div style={{ display: 'flex', gap: '0.8rem' }}>
+              <button onClick={handleRejectPayment} className="btn btn-danger" style={{ flex: 1 }}>
+                ยืนยันปฏิเสธ
+              </button>
+              <button onClick={() => { setRejectModal({ open: false, paymentId: null }); setRejectReason(''); }}
+                className="btn btn-outline" style={{ flex: 1 }}>
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

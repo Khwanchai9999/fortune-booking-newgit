@@ -8,6 +8,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const { startReminderJob } = require('./services/reminder');
 
 const app = express();
 
@@ -111,4 +112,5 @@ const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(`🚀 Server รันอยู่ที่ port ${PORT}`);
+  startReminderJob(); // ⏰ เริ่ม cron job แจ้งเตือนก่อนถึงนัด
 });
