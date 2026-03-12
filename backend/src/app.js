@@ -60,7 +60,18 @@ app.use('/api/auth/login', authLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// ← ลบ Static Files ออกทั้งหมด ไม่ต้องใช้แล้ว
+// ===================================================
+// LINE Webhook — ดัก userId เมื่อมีคนส่งข้อความหา Bot
+// ===================================================
+app.post('/webhook', (req, res) => {
+  const events = req.body.events || [];
+  events.forEach(event => {
+    if (event.source?.userId) {
+      console.log('👤 LINE User ID:', event.source.userId);
+    }
+  });
+  res.sendStatus(200);
+});
 
 // ===================================================
 // API Routes
