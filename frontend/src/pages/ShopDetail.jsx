@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 
 export default function ShopDetail() {
-  const { id } = useParams();          // ได้ shop id จาก URL
+  const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -19,15 +19,13 @@ export default function ShopDetail() {
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(true);
-  const [booking, setBooking] = useState(false); // กำลังจองอยู่ไหม
+  const [booking, setBooking] = useState(false);
   const [error, setError] = useState('');
 
-  // โหลดข้อมูลร้าน
   useEffect(() => {
     fetchShop();
   }, [id]);
 
-  // โหลด slots เมื่อเลือกวันที่
   useEffect(() => {
     if (selectedDate) fetchSlots();
   }, [selectedDate]);
@@ -47,15 +45,14 @@ export default function ShopDetail() {
     try {
       const res = await api.get(`/api/slots/${id}`, { params: { date: selectedDate } });
       setSlots(res.data.slots);
-      setSelectedSlot(null); // reset เมื่อเปลี่ยนวัน
+      setSelectedSlot(null);
     } catch {
       setError('โหลดเวลาไม่สำเร็จ');
     }
   };
 
-  // ฟังก์ชันจอง
   const handleBook = async () => {
-    if (!user) return navigate('/login'); // ถ้าไม่ได้ล็อกอิน ไปหน้า login
+    if (!user) return navigate('/login');
     if (!selectedSlot) return setError('กรุณาเลือกช่วงเวลา');
 
     setBooking(true);
@@ -67,8 +64,6 @@ export default function ShopDetail() {
         note,
       });
 
-      // จองสำเร็จ ไปหน้าชำระเงิน
-      // แปลง date ให้เป็น YYYY-MM-DD ตัด timezone ออก
       const slotForCheckout = {
         ...selectedSlot,
         date: selectedSlot.date
@@ -86,7 +81,6 @@ export default function ShopDetail() {
     }
   };
 
-  // หา date ต่ำสุดที่เลือกได้ (วันนี้)
   const today = new Date().toISOString().split('T')[0];
 
   if (loading) return <div className="spinner" />;
@@ -109,8 +103,11 @@ export default function ShopDetail() {
           justifyContent: 'center',
         }}>
           {shop.image_url ? (
-            <img src={`${import.meta.env.VITE_API_URL}${shop.image_url}`}
-              alt={shop.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <img
+              src={shop.image_url.startsWith('http') ? shop.image_url : `${import.meta.env.VITE_API_URL}${shop.image_url}`} // ← แก้แล้ว
+              alt={shop.name}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
           ) : (
             <span style={{ fontSize: '6rem' }}>🔮</span>
           )}
@@ -146,7 +143,6 @@ export default function ShopDetail() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      {/* เลือกวันที่ */}
       <div className="form-group" style={{ maxWidth: '300px' }}>
         <label className="form-label">เลือกวันที่</label>
         <input
@@ -158,7 +154,6 @@ export default function ShopDetail() {
         />
       </div>
 
-      {/* แสดง time slots */}
       {selectedDate && (
         <div style={{ marginBottom: '1.5rem' }}>
           <p style={{ color: '#a08050', marginBottom: '1rem', fontSize: '0.9rem' }}>
@@ -190,7 +185,6 @@ export default function ShopDetail() {
         </div>
       )}
 
-      {/* หมายเหตุ */}
       {selectedSlot && (
         <div className="form-group" style={{ maxWidth: '500px' }}>
           <label className="form-label">คำถามหรือหมายเหตุ (ไม่บังคับ)</label>
@@ -205,7 +199,6 @@ export default function ShopDetail() {
         </div>
       )}
 
-      {/* ปุ่มจอง */}
       {!user ? (
         <div className="alert" style={{ background: '#1a1000', border: '1px solid #2a1a00', color: '#c9a227' }}>
           กรุณา <Link to="/login" style={{ color: '#f5d48e' }}>เข้าสู่ระบบ</Link> เพื่อจองคิว
