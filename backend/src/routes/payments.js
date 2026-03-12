@@ -7,36 +7,8 @@ const router = require('express').Router();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
-const multer = require('multer');
+const { uploadSlip } = require('../middleware/upload'); // ← เปลี่ยน
 const { sendLineMessage, messages } = require('../services/line');
-
-// ===================================================
-// ตั้งค่า multer สำหรับอัปโหลดสลิป
-// ===================================================
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/slips/');
-  },
-  filename: (req, file, cb) => {
-    const ext = file.originalname.split('.').pop();
-    cb(null, `slip-${Date.now()}.${ext}`);
-  }
-});
-
-const fileFilter = (req, file, cb) => {
-  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-  if (allowedTypes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ'), false);
-  }
-};
-
-const upload = multer({
-  storage,
-  fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }
-});
 
 
 // ===================================================
@@ -82,7 +54,7 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
 router.post('/:bookingId/slip',
   authMiddleware,
   roleMiddleware('customer'),
-  upload.single('slip'),
+  uploadSlip.single('slip'), // ← เปลี่ยน
   async (req, res) => {
     try {
       const { bookingId } = req.params;
@@ -108,7 +80,7 @@ router.post('/:bookingId/slip',
         return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
       }
 
-      const slip_url = `/uploads/slips/${req.file.filename}`;
+      const slip_url = req.file.path; // ← เปลี่ยน (Cloudinary URL)
       const now = new Date();
 
       await pool.query(
@@ -164,23 +136,19 @@ router.post('/:bookingId/card',
       const { bookingId } = req.params;
       const { card_number, card_name, expiry, cvv } = req.body;
 
-      // ตรวจว่ากรอกข้อมูลครบ
       if (!card_number || !card_name || !expiry || !cvv) {
         return res.status(400).json({ message: 'กรุณากรอกข้อมูลบัตรให้ครบ' });
       }
 
-      // ตรวจรูปแบบเลขบัตร (16 หลัก)
       const cleanCard = card_number.replace(/\s/g, '');
       if (cleanCard.length !== 16 || !/^\d+$/.test(cleanCard)) {
         return res.status(400).json({ message: 'เลขบัตรต้องมี 16 หลัก' });
       }
 
-      // ตรวจ CVV (3-4 หลัก)
       if (!/^\d{3,4}$/.test(cvv)) {
         return res.status(400).json({ message: 'CVV ไม่ถูกต้อง' });
       }
 
-      // ตรวจการจอง
       const booking = await pool.query(
         'SELECT customer_id, status FROM bookings WHERE id = $1',
         [bookingId]
@@ -190,7 +158,6 @@ router.post('/:bookingId/card',
         return res.status(404).json({ message: 'ไม่พบการจองนี้' });
       }
 
-      // OWASP A01: ตรวจสิทธิ์
       if (booking.rows[0].customer_id !== req.user.id) {
         return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
       }
@@ -199,16 +166,13 @@ router.post('/:bookingId/card',
         return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
       }
 
-      // จำลองการประมวลผลบัตร
-      // บัตรที่ขึ้นต้นด้วย 0000 = ล้มเหลวเสมอ (สำหรับทดสอบ error)
       const isForceFail = cleanCard.startsWith('0000');
-      const isSuccess = !isForceFail && Math.random() > 0.1; // 90% สำเร็จ
+      const isSuccess = !isForceFail && Math.random() > 0.1;
 
       if (!isSuccess) {
         return res.status(402).json({ message: 'บัตรถูกปฏิเสธ กรุณาตรวจสอบข้อมูลบัตรหรือใช้บัตรอื่น' });
       }
 
-      // บันทึกการชำระเงิน (เก็บแค่ 4 หลักท้าย ไม่เก็บเลขจริง - OWASP A02)
       const last4 = cleanCard.slice(-4);
       const now = new Date();
 
@@ -219,13 +183,11 @@ router.post('/:bookingId/card',
         [now, `/card-payment/****${last4}`, bookingId]
       );
 
-      // เปลี่ยนสถานะการจองเป็น confirmed
       await pool.query(
         "UPDATE bookings SET status = 'confirmed' WHERE id = $1",
         [bookingId]
       );
 
-      // แจ้งเตือน LINE
       const customerData = await pool.query(
         `SELECT u.line_user_id, s.name as shop_name, ts.date, ts.start_time
          FROM bookings b
@@ -241,7 +203,6 @@ router.post('/:bookingId/card',
         sendLineMessage(line_user_id, messages.paymentReceived(shop_name, date, start_time));
       }
 
-      // สร้าง notification ในระบบ
       await pool.query(
         'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
         [req.user.id, `ชำระเงินด้วยบัตร ****${last4} สำเร็จ! การจองได้รับการยืนยัน 🎉`]

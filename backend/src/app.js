@@ -8,7 +8,6 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const path = require('path');
 
 const app = express();
 
@@ -61,10 +60,7 @@ app.use('/api/auth/login', authLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// ===================================================
-// Static Files
-// ===================================================
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// ← ลบ Static Files ออกทั้งหมด ไม่ต้องใช้แล้ว
 
 // ===================================================
 // API Routes

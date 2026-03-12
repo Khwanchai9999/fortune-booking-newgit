@@ -7,24 +7,11 @@ const router = require('express').Router();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
-const multer = require('multer');
+const { uploadShopImage } = require('../middleware/upload'); // ← เปลี่ยน
 
 // ทุก route ในไฟล์นี้ต้องเป็น admin เท่านั้น
 router.use(authMiddleware);
 router.use(roleMiddleware('admin'));
-
-// ตั้งค่า multer สำหรับ admin อัปโหลดรูปร้าน
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => { cb(null, 'uploads/shops/'); },
-  filename: (req, file, cb) => { cb(null, Date.now() + '-' + file.originalname); }
-});
-const fileFilter = (req, file, cb) => {
-  ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)
-    ? cb(null, true)
-    : cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ'), false);
-};
-const upload = multer({ storage, fileFilter, limits: { fileSize: 5 * 1024 * 1024 } });
-
 
 // ===================================================
 // GET /api/admin/stats - ดูสถิติภาพรวมระบบ
@@ -85,7 +72,6 @@ router.put('/users/:id', async (req, res) => {
     const { id } = req.params;
     const { name, email, role, phone } = req.body;
 
-    // ห้าม admin แก้ตัวเอง
     if (parseInt(id) === req.user.id) {
       return res.status(400).json({ message: 'ไม่สามารถแก้ไขบัญชีตัวเองได้' });
     }
@@ -163,11 +149,11 @@ router.get('/shops', async (req, res) => {
 // ===================================================
 // PUT /api/admin/shops/:id - แก้ไขข้อมูลร้าน (Admin)
 // ===================================================
-router.put('/shops/:id', upload.single('image'), async (req, res) => {
+router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => { // ← เปลี่ยน
   try {
     const { id } = req.params;
     const { name, description, category, price, bank_name, bank_account, bank_account_name } = req.body;
-    const image_url = req.file ? `/uploads/shops/${req.file.filename}` : undefined;
+    const image_url = req.file ? req.file.path : undefined; // ← เปลี่ยน
 
     const updates = [];
     const params = [];
