@@ -13,7 +13,6 @@ export default function OwnerDashboard() {
   const [tab, setTab] = useState('bookings');
   const [loading, setLoading] = useState(true);
 
-  // Form สร้างร้าน — เพิ่ม bank fields
   const [shopForm, setShopForm] = useState({
     name: '', description: '', category: '', price: '',
     bank_name: '', bank_account: '', bank_account_name: ''
@@ -21,7 +20,6 @@ export default function OwnerDashboard() {
   const [shopImage, setShopImage] = useState(null);
   const [shopMsg, setShopMsg] = useState('');
 
-  // Form แก้ไขร้าน
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '', description: '', category: '', price: '',
@@ -30,7 +28,6 @@ export default function OwnerDashboard() {
   const [editImage, setEditImage] = useState(null);
   const [editMsg, setEditMsg] = useState('');
 
-  // Form สร้าง slot
   const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '' });
   const [slotMsg, setSlotMsg] = useState('');
 
@@ -59,7 +56,6 @@ export default function OwnerDashboard() {
     } catch { }
   };
 
-  // สร้างร้านใหม่
   const handleCreateShop = async (e) => {
     e.preventDefault();
     const formData = new FormData();
@@ -74,7 +70,6 @@ export default function OwnerDashboard() {
     }
   };
 
-  // เปิดฟอร์มแก้ไขร้าน — โหลดข้อมูลปัจจุบันมาใส่
   const handleOpenEdit = () => {
     setEditForm({
       name: shop.name || '',
@@ -89,7 +84,6 @@ export default function OwnerDashboard() {
     setEditMsg('');
   };
 
-  // บันทึกการแก้ไขร้าน
   const handleUpdateShop = async (e) => {
     e.preventDefault();
     const formData = new FormData();
@@ -105,7 +99,6 @@ export default function OwnerDashboard() {
     }
   };
 
-  // สร้าง time slot
   const handleCreateSlot = async (e) => {
     e.preventDefault();
     try {
@@ -118,7 +111,6 @@ export default function OwnerDashboard() {
     }
   };
 
-  // เปลี่ยนสถานะการจอง
   const handleUpdateStatus = async (bookingId, status) => {
     try {
       await api.patch(`/api/bookings/${bookingId}/status`, { status });
@@ -130,7 +122,6 @@ export default function OwnerDashboard() {
 
   if (loading) return <div className="spinner" />;
 
-  // fields สำหรับ form สร้าง/แก้ไขร้าน
   const shopFields = [
     { name: 'name',              label: 'ชื่อร้าน',      placeholder: 'เช่น ร้านอาจารย์แมว' },
     { name: 'category',          label: 'ประเภท',         placeholder: 'เช่น ไพ่ทาโรต์, โหราศาสตร์' },
@@ -144,7 +135,6 @@ export default function OwnerDashboard() {
     <div className="container page">
       <h1 className="page-title">จัดการร้านดูดวง</h1>
 
-      {/* ===== ยังไม่มีร้าน: ฟอร์มสร้างร้าน ===== */}
       {!shop ? (
         <div className="card" style={{ maxWidth: '500px' }}>
           <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✨ สร้างร้านของคุณ</h2>
@@ -185,7 +175,6 @@ export default function OwnerDashboard() {
         </div>
 
       ) : editMode ? (
-        /* ===== ฟอร์มแก้ไขร้าน ===== */
         <div className="card" style={{ maxWidth: '500px' }}>
           <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✏️ แก้ไขข้อมูลร้าน</h2>
           {editMsg && <div className="alert alert-error">{editMsg}</div>}
@@ -230,15 +219,12 @@ export default function OwnerDashboard() {
         </div>
 
       ) : (
-        /* ===== มีร้านแล้ว: แสดงข้อมูลและ tabs ===== */
         <>
-          {/* ข้อมูลร้าน */}
           <div className="card" style={{ marginBottom: '1.5rem', borderColor: '#c9a227' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.3rem' }}>{shop.name}</h2>
                 <p style={{ color: '#a08050' }}>{shop.category} | ฿{Number(shop.price).toLocaleString()}</p>
-                {/* แสดงข้อมูลธนาคาร */}
                 {shop.bank_name && (
                   <p style={{ color: '#a08050', fontSize: '0.85rem', marginTop: '0.4rem' }}>
                     🏦 {shop.bank_name} | {shop.bank_account} | {shop.bank_account_name}
@@ -257,7 +243,6 @@ export default function OwnerDashboard() {
             </div>
           </div>
 
-          {/* Tab Navigation */}
           <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
             {[
               { key: 'bookings', label: `📅 การจอง (${bookings.length})` },
@@ -271,7 +256,6 @@ export default function OwnerDashboard() {
             ))}
           </div>
 
-          {/* Tab: รายการจอง */}
           {tab === 'bookings' && (
             <div>
               {bookings.length === 0 ? (
@@ -290,8 +274,11 @@ export default function OwnerDashboard() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                           <span className={`badge badge-${b.status}`}>{b.status}</span>
                           {b.slip_url && (
-                            <a href={`${import.meta.env.VITE_API_URL}${b.slip_url}`} target="_blank"
-                              className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                            
+                              href={b.slip_url.startsWith('http') ? b.slip_url : `${import.meta.env.VITE_API_URL}${b.slip_url}`} // ← แก้แล้ว
+                              target="_blank"
+                              className="btn btn-outline"
+                              style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                               ดูสลิป
                             </a>
                           )}
@@ -316,11 +303,8 @@ export default function OwnerDashboard() {
             </div>
           )}
 
-          {/* Tab: จัดการเวลา */}
           {tab === 'slots' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-
-              {/* Form เพิ่มเวลา */}
               <div className="card">
                 <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>➕ เพิ่มช่วงเวลา</h3>
                 {slotMsg && <div className={`alert ${slotMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{slotMsg}</div>}
@@ -349,7 +333,6 @@ export default function OwnerDashboard() {
                 </form>
               </div>
 
-              {/* รายการ slots */}
               <div className="card">
                 <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>🕐 ช่วงเวลาที่เปิดอยู่</h3>
                 {slots.length === 0 ? (
