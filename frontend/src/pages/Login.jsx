@@ -1,46 +1,43 @@
 // ===================================================
-// pages/Login.jsx
-// หน้าเข้าสู่ระบบ
+// pages/Login.jsx  ── อัปเดต: เพิ่มปุ่ม LINE Login
 // ===================================================
 
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import LineLoginButton from '../components/LineLoginButton';
 
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  // State เก็บข้อมูล form
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // อัปเดตข้อมูล form เมื่อพิมพ์
+  // แสดง error จาก LINE callback (ถ้ามี)
+  const lineError = searchParams.get('error');
+  const lineErrorMsg =
+    lineError === 'line_cancelled' ? 'ยกเลิกการเข้าสู่ระบบด้วย LINE' :
+    lineError === 'line_failed'    ? 'เข้าสู่ระบบด้วย LINE ไม่สำเร็จ' : '';
+
   const handleChange = (e) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
-    setError(''); // ล้าง error เมื่อพิมพ์ใหม่
+    setError('');
   };
 
-  // ส่ง form login
   const handleSubmit = async (e) => {
-    e.preventDefault(); // ป้องกัน page reload
-
+    e.preventDefault();
     setLoading(true);
     try {
       const res = await api.post('/api/auth/login', form);
-
-      // บันทึก token และข้อมูล user
       login(res.data.token, res.data.user);
-
-      // redirect ตาม role
       if (res.data.user.role === 'admin') navigate('/dashboard/admin');
       else if (res.data.user.role === 'owner') navigate('/dashboard/owner');
       else navigate('/');
-
     } catch (err) {
-      // แสดง error message จาก server
       setError(err.response?.data?.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
     } finally {
       setLoading(false);
@@ -65,40 +62,48 @@ export default function Login() {
           <p style={{ color: '#a08050', marginTop: '0.3rem' }}>ยินดีต้อนรับกลับมา</p>
         </div>
 
-        {/* Form */}
         <div className="card">
-          {error && <div className="alert alert-error">{error}</div>}
 
+          {/* แสดง error */}
+          {(error || lineErrorMsg) && (
+            <div className="alert alert-error">{error || lineErrorMsg}</div>
+          )}
+
+          {/* ─── ปุ่ม LINE Login ─── */}
+          <LineLoginButton style={{ marginBottom: '1rem' }} />
+
+          {/* divider */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: '0.75rem',
+            margin: '1rem 0', color: '#555',
+          }}>
+            <div style={{ flex: 1, height: 1, background: '#333' }} />
+            <span style={{ fontSize: '0.85rem' }}>หรือเข้าสู่ระบบด้วยอีเมล</span>
+            <div style={{ flex: 1, height: 1, background: '#333' }} />
+          </div>
+
+          {/* ─── Form email/password ─── */}
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label">อีเมล</label>
               <input
-                type="email"
-                name="email"
-                className="form-input"
+                type="email" name="email" className="form-input"
                 placeholder="example@email.com"
-                value={form.email}
-                onChange={handleChange}
-                required
+                value={form.email} onChange={handleChange} required
               />
             </div>
 
             <div className="form-group">
               <label className="form-label">รหัสผ่าน</label>
               <input
-                type="password"
-                name="password"
-                className="form-input"
+                type="password" name="password" className="form-input"
                 placeholder="••••••••"
-                value={form.password}
-                onChange={handleChange}
-                required
+                value={form.password} onChange={handleChange} required
               />
             </div>
 
             <button
-              type="submit"
-              className="btn btn-gold"
+              type="submit" className="btn btn-gold"
               style={{ width: '100%', padding: '0.8rem', fontSize: '1rem', marginTop: '0.5rem' }}
               disabled={loading}
             >
