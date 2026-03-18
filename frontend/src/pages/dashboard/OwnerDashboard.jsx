@@ -420,7 +420,7 @@ export default function OwnerDashboard() {
           </div>
 
           {/* Tab Navigation */}
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
             {[
               { key: 'bookings', label: `📅 การจอง (${bookings.length})` },
               { key: 'slots',    label: `🕐 จัดการเวลา` },
@@ -497,7 +497,11 @@ export default function OwnerDashboard() {
 
           {/* Tab: จัดการเวลา */}
           {tab === 'slots' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
+              gap: '1.5rem',
+            }}>
 
               {/* Form เพิ่มเวลา */}
               <div className="card">

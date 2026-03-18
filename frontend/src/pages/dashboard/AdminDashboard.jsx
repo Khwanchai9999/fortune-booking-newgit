@@ -133,13 +133,16 @@ export default function AdminDashboard() {
   if (loading) return <div className="spinner" />;
 
   const modalStyle = {
-    position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    zIndex: 1000, padding: '1rem',
+    position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)',
+    display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+    zIndex: 1000, padding: '0',
   };
   const modalBoxStyle = {
-    background: '#1a1a1a', border: '1px solid #2a2a2a', borderRadius: '12px',
-    padding: '2rem', width: '100%', maxWidth: '500px', maxHeight: '90vh', overflowY: 'auto',
+    background: '#1a1a1a', border: '1px solid #2a2a2a',
+    borderRadius: '12px 12px 0 0',  /* slide up จากด้านล่างบนมือถือ */
+    padding: '1.5rem',
+    width: '100%', maxWidth: '560px',
+    maxHeight: '92vh', overflowY: 'auto',
   };
 
   return (
@@ -203,7 +206,7 @@ export default function AdminDashboard() {
 
       {/* Tab: ร้านค้า */}
       {tab === 'shops' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="scroll-x" style={{ display: 'grid', gap: '1rem' }}>
           {shops.map(shop => (
             <div key={shop.id} className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>

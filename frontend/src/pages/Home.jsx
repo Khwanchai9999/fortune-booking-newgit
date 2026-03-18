@@ -39,33 +39,31 @@ export default function Home() {
       {/* Hero Section */}
       <div style={{
         background: 'linear-gradient(135deg, #0a0a0a 0%, #1a1000 50%, #0a0a0a 100%)',
-        padding: '5rem 1.5rem',
+        padding: 'clamp(2.5rem, 8vw, 5rem) 1rem',
         textAlign: 'center',
         borderBottom: '1px solid #2a2a2a',
       }}>
-        <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>🔮</div>
-        <h1 style={{ fontSize: '2.8rem', marginBottom: '1rem', lineHeight: 1.2 }}>
+        <div style={{ fontSize: 'clamp(2.5rem, 8vw, 4rem)', marginBottom: '1rem' }}>🔮</div>
+        <h1 style={{ fontSize: 'clamp(1.6rem, 5vw, 2.8rem)', marginBottom: '1rem', lineHeight: 1.2 }}>
           จองคิวดูดวง
         </h1>
-        <p style={{ color: '#a08050', fontSize: '1.1rem', maxWidth: '500px', margin: '0 auto 2rem' }}>
+        <p style={{ color: '#a08050', fontSize: 'clamp(0.9rem, 3vw, 1.1rem)', maxWidth: '500px', margin: '0 auto 2rem' }}>
           ค้นพบหมอดูที่ใช่สำหรับคุณ จองคิวง่ายๆ ได้เลยทันที
         </p>
-        <div style={{ color: '#c9a227', letterSpacing: '0.5rem', fontSize: '1.2rem' }}>
-          ✦ ✦ ✦
-        </div>
+        <div style={{ color: '#c9a227', letterSpacing: '0.5rem', fontSize: '1.2rem' }}>✦ ✦ ✦</div>
       </div>
 
       {/* Content */}
       <div className="container page">
 
-        {/* Filter ประเภท */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '2rem' }}>
+        {/* Filter ประเภท — scroll แนวนอนบนมือถือ */}
+        <div className="filter-scroll" style={{ marginBottom: '1.5rem' }}>
           {CATEGORIES.map(cat => (
             <button
               key={cat}
               onClick={() => setCategory(cat)}
               className={`btn ${category === cat ? 'btn-gold' : 'btn-outline'}`}
-              style={{ padding: '0.4rem 1rem', fontSize: '0.85rem' }}
+              style={{ padding: '0.4rem 1rem', fontSize: '0.85rem', flexShrink: 0 }}
             >
               {cat}
             </button>

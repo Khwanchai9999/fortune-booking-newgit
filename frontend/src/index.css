@@ -167,3 +167,73 @@ h1, h2, h3 {
 .page { padding: 2rem 0; min-height: calc(100vh - 70px); }
 .page-title { font-size: 2rem; margin-bottom: 0.5rem; }
 .page-subtitle { color: var(--text-muted); margin-bottom: 2rem; }
+
+/* ===================================================
+   RESPONSIVE — Mobile First (breakpoint 768px)
+   =================================================== */
+
+/* ซ่อน/แสดงตาม viewport */
+.hide-mobile  { display: block; }
+.show-mobile  { display: none; }
+
+/* Category filter scroll แนวนอน — ใช้ใน Home */
+.filter-scroll {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+  flex-wrap: nowrap;
+}
+.filter-scroll::-webkit-scrollbar { display: none; }
+
+/* Modal mobile-friendly */
+.modal-box {
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+/* ตาราง/content ที่ยาวให้ scroll ได้ */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  /* Typography */
+  .page-title    { font-size: 1.4rem; }
+  .page-subtitle { font-size: 0.9rem; margin-bottom: 1.2rem; }
+
+  /* Container */
+  .container { padding: 0 0.85rem; }
+
+  /* Page */
+  .page { padding: 1rem 0; }
+
+  /* Grid — stack เป็น 1 คอลัมน์บนมือถือ */
+  .grid-3 { grid-template-columns: 1fr; gap: 1rem; }
+  .grid-2 { grid-template-columns: 1fr; gap: 1rem; }
+
+  /* Card */
+  .card { padding: 0.9rem; }
+
+  /* Buttons — ใหญ่ขึ้นนิดเพื่อกดง่าย */
+  .btn { min-height: 42px; font-size: 0.9rem; }
+
+  /* Form — ไม่ให้กว้างเกินจอ */
+  .form-input { font-size: 1rem; } /* ป้องกัน iOS zoom */
+
+  /* ซ่อน/แสดง */
+  .hide-mobile { display: none !important; }
+  .show-mobile { display: block !important; }
+
+  /* Modal เต็มหน้าจอ */
+  .modal-box {
+    max-width: 100%;
+    max-height: 85vh;
+    margin: 0.5rem;
+  }
+}
