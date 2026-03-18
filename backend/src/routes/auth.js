@@ -16,7 +16,6 @@ const {
   FRONTEND_URL,
 } = require('../config/line');
 
-// ฟังก์ชันสร้าง JWT ใช้ร่วมกันทั้ง email-login และ LINE-login
 function generateToken(user) {
   return jwt.sign(
     { id: user.id, email: user.email, name: user.name, role: user.role },
@@ -26,7 +25,7 @@ function generateToken(user) {
 }
 
 // ===================================================
-// POST /api/auth/register - สมัครสมาชิก
+// POST /api/auth/register
 // ===================================================
 router.post('/register', async (req, res) => {
   try {
@@ -55,7 +54,7 @@ router.post('/register', async (req, res) => {
 });
 
 // ===================================================
-// POST /api/auth/login - ล็อกอินด้วย email/password
+// POST /api/auth/login
 // ===================================================
 router.post('/login', async (req, res) => {
   try {
@@ -81,7 +80,7 @@ router.post('/login', async (req, res) => {
 });
 
 // ===================================================
-// GET /api/auth/me - ดึงข้อมูล user ที่ล็อกอินอยู่
+// GET /api/auth/me
 // ===================================================
 router.get('/me', authMiddleware, async (req, res) => {
   try {
@@ -98,7 +97,7 @@ router.get('/me', authMiddleware, async (req, res) => {
 });
 
 // ===================================================
-// PUT /api/auth/line - อัปเดต LINE User ID (manual)
+// PUT /api/auth/line
 // ===================================================
 router.put('/line', authMiddleware, async (req, res) => {
   try {
@@ -116,10 +115,6 @@ router.put('/line', authMiddleware, async (req, res) => {
 // LINE LOGIN OAUTH
 // ===================================================
 
-// ---------------------------------------------------
-// STEP 1: GET /api/auth/line/login
-// ผู้ใช้คลิก "Login with LINE" → redirect ไป LINE
-// ---------------------------------------------------
 router.get('/line/login', (req, res) => {
   if (!LINE_LOGIN_CHANNEL_ID)
     return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
@@ -137,8 +132,12 @@ router.get('/line/login', (req, res) => {
   const ua = req.headers['user-agent'] || '';
   const isLineApp = ua.includes('Line/');
 
-  // ถ้าเปิดจาก LINE in-app browser → แสดงหน้า HTML บอกให้เปิด browser ภายนอก
   if (isLineApp) {
+    // intent:// บังคับ Android เปิดใน Chrome
+    // สำหรับ iOS LINE จะเปิด Safari อัตโนมัติเมื่อกด link ปกติ
+    const encodedURL = encodeURIComponent(lineAuthURL);
+    const intentURL = `intent://action/view;S.android.intent.extra.TEXT=${encodedURL};end`;
+
     return res.send(`
       <!DOCTYPE html>
       <html lang="th">
@@ -156,6 +155,7 @@ router.get('/line/login', (req, res) => {
             min-height: 100vh;
             background: #f5f5f5;
             padding: 1.5rem;
+            text-align: center;
           }
           .card {
             background: white;
@@ -164,7 +164,6 @@ router.get('/line/login', (req, res) => {
             max-width: 320px;
             width: 100%;
             box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-            text-align: center;
           }
           .icon { font-size: 3rem; margin-bottom: 1rem; }
           h2 { color: #333; margin-bottom: 0.75rem; font-size: 1.2rem; }
@@ -178,15 +177,31 @@ router.get('/line/login', (req, res) => {
             text-decoration: none;
             font-weight: bold;
             font-size: 1rem;
+            margin-bottom: 0.75rem;
+          }
+          .hint {
+            font-size: 0.8rem;
+            color: #999;
           }
         </style>
+        <script>
+          // พยายาม redirect ออกจาก in-app browser อัตโนมัติ
+          window.onload = function() {
+            // วิธีที่ 1: location.href ปกติ (ใช้ได้บน iOS)
+            // วิธีที่ 2: window.open (บาง Android)
+            try {
+              window.open('${lineAuthURL}', '_system');
+            } catch(e) {}
+          };
+        </script>
       </head>
       <body>
         <div class="card">
           <div class="icon">🌐</div>
           <h2>กรุณาเปิดใน Browser</h2>
-          <p>การเข้าสู่ระบบด้วย LINE ไม่รองรับใน LINE app<br>กรุณากดปุ่มด้านล่างเพื่อเปิด browser ภายนอก</p>
-          <a href="${lineAuthURL}" class="btn">เปิดใน Browser และเข้าสู่ระบบ</a>
+          <p>กด <strong>"คัดลอกลิงก์"</strong> แล้วเปิดใน Chrome หรือ Safari เพื่อเข้าสู่ระบบด้วย LINE</p>
+          <a href="${lineAuthURL}" class="btn">เปิดใน Browser</a>
+          <p class="hint">หรือคัดลอก URL แล้วเปิดใน Chrome:<br><small>${lineAuthURL.substring(0, 50)}...</small></p>
         </div>
       </body>
       </html>
@@ -197,22 +212,15 @@ router.get('/line/login', (req, res) => {
 });
 
 
-// ---------------------------------------------------
-// STEP 2: GET /api/auth/line/callback
-// LINE redirect กลับพร้อม ?code=xxx
-// แลก code → token → profile → user → JWT
-// ---------------------------------------------------
 router.get('/line/callback', async (req, res) => {
   const { code, error } = req.query;
 
-  // ถ้า user กดยกเลิกใน LINE
   if (error || !code) {
     console.error('LINE callback error:', error);
     return res.redirect(`${FRONTEND_URL}/login?error=line_cancelled`);
   }
 
   try {
-    // 2A: แลก code → access_token
     const tokenRes = await axios.post(
       'https://api.line.me/oauth2/v2.1/token',
       new URLSearchParams({
@@ -226,13 +234,11 @@ router.get('/line/callback', async (req, res) => {
     );
     const { access_token } = tokenRes.data;
 
-    // 2B: ดึง LINE Profile (userId, displayName, pictureUrl)
     const profileRes = await axios.get('https://api.line.me/v2/profile', {
       headers: { Authorization: `Bearer ${access_token}` },
     });
     const { userId: lineUserId, displayName } = profileRes.data;
 
-    // 2C: หา user จาก line_user_id
     let user;
     const found = await pool.query(
       'SELECT * FROM users WHERE line_user_id = $1',
@@ -240,7 +246,6 @@ router.get('/line/callback', async (req, res) => {
     );
 
     if (found.rows.length === 0) {
-      // CASE 1: ยังไม่มีในระบบ → สร้างใหม่
       const fakeEmail  = `line_${lineUserId}@line.user`;
       const fakePwHash = await bcrypt.hash(Math.random().toString(36) + Date.now(), 10);
 
@@ -253,14 +258,12 @@ router.get('/line/callback', async (req, res) => {
       user = newRow.rows[0];
       console.log(`✅ LINE: สร้าง user ใหม่ → ${displayName} (${lineUserId})`);
     } else {
-      // CASE 2: มีแล้ว → login ได้เลย
       user = found.rows[0];
       await pool.query('UPDATE users SET name = $1 WHERE id = $2', [displayName, user.id]);
       user.name = displayName;
       console.log(`✅ LINE: login สำเร็จ → ${displayName} (${lineUserId})`);
     }
 
-    // 2D: สร้าง JWT แล้ว redirect กลับ frontend
     const jwtToken = generateToken(user);
     const userEncoded = encodeURIComponent(
       JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
