@@ -39,7 +39,7 @@ export default function Home() {
       {/* Hero Section */}
       <div style={{
         background: 'linear-gradient(135deg, #0a0a0a 0%, #1a1000 50%, #0a0a0a 100%)',
-        padding: 'clamp(2.5rem, 8vw, 5rem) 1rem',
+        padding: 'clamp(2.5rem, 8vw, 5rem) clamp(1.25rem, 5vw, 3rem)',
         textAlign: 'center',
         borderBottom: '1px solid #2a2a2a',
       }}>

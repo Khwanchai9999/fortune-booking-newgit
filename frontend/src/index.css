@@ -207,18 +207,18 @@ h1, h2, h3 {
   .page-title    { font-size: 1.4rem; }
   .page-subtitle { font-size: 0.9rem; margin-bottom: 1.2rem; }
 
-  /* Container */
-  .container { padding: 0 0.85rem; }
+  /* Container — เพิ่ม padding ซ้ายขวาให้หายใจได้ */
+  .container { padding: 0 1.25rem; }
 
   /* Page */
-  .page { padding: 1rem 0; }
+  .page { padding: 1.25rem 0; }
 
   /* Grid — stack เป็น 1 คอลัมน์บนมือถือ */
   .grid-3 { grid-template-columns: 1fr; gap: 1rem; }
   .grid-2 { grid-template-columns: 1fr; gap: 1rem; }
 
-  /* Card */
-  .card { padding: 0.9rem; }
+  /* Card — padding พอดี ไม่แน่นเกิน */
+  .card { padding: 1rem 1.1rem; }
 
   /* Buttons — ใหญ่ขึ้นนิดเพื่อกดง่าย */
   .btn { min-height: 42px; font-size: 0.9rem; }
@@ -228,7 +228,8 @@ h1, h2, h3 {
 
   /* ซ่อน/แสดง */
   .hide-mobile { display: none !important; }
-  .show-mobile { display: block !important; }
+  /* show-mobile: ไม่ใส่ !important เพื่อให้ inline style (flex/block) override ได้ */
+  .show-mobile { display: block; }
 
   /* Modal เต็มหน้าจอ */
   .modal-box {

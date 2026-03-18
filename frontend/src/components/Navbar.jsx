@@ -21,7 +21,6 @@ export default function Navbar() {
     }
   }, [user]);
 
-  // ปิด menu เมื่อ navigate
   const handleLogout = () => {
     logout();
     setMenuOpen(false);
@@ -47,6 +46,25 @@ export default function Navbar() {
     admin:    'Admin',
   };
 
+  /* ปุ่มเล็กสำหรับ navbar — override min-height จาก CSS */
+  const navBtnBase = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '32px',
+    padding: '0 0.75rem',
+    borderRadius: '7px',
+    fontSize: '0.82rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+    textDecoration: 'none',
+    whiteSpace: 'nowrap',
+    fontFamily: 'Sarabun, sans-serif',
+    border: 'none',
+  };
+  const navBtnOutline = { ...navBtnBase, background: 'transparent', border: '1px solid #c9a227', color: '#c9a227' };
+  const navBtnGold    = { ...navBtnBase, background: 'linear-gradient(135deg, #c9a227, #8b6914)', color: '#000', fontWeight: '600' };
+
   return (
     <>
       <nav style={{
@@ -66,15 +84,12 @@ export default function Navbar() {
         <Link to="/" onClick={closeMenu}
           style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
           <span style={{ fontSize: '1.4rem' }}>🔮</span>
-          {/* ซ่อนข้อความ logo บนจอเล็กมาก */}
-          <span className="hide-mobile" style={{
-            fontFamily: 'Cinzel, serif', fontSize: '1.1rem', color: '#c9a227', fontWeight: '700'
-          }}>
+          <span style={{ fontFamily: 'Cinzel, serif', fontSize: '1.1rem', color: '#c9a227', fontWeight: '700' }}>
             Fortune Booking
           </span>
         </Link>
 
-        {/* Desktop menu (>768px) */}
+        {/* ─── Desktop (>768px) ─── */}
         <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
           {!user ? (
             <>
@@ -83,7 +98,6 @@ export default function Navbar() {
             </>
           ) : (
             <>
-              {/* แจ้งเตือน */}
               <Link to="/notifications" style={{ position: 'relative', color: '#c9a227', textDecoration: 'none', fontSize: '1.2rem' }}>
                 🔔
                 {unreadCount > 0 && (
@@ -93,145 +107,146 @@ export default function Navbar() {
                     fontSize: '0.6rem', padding: '0 4px', minWidth: '16px', textAlign: 'center',
                   }}>{unreadCount}</span>
                 )}
-                {user.role === 'customer' && !user.line_user_id && unreadCount === 0 && (
-                  <span style={{
-                    position: 'absolute', top: '-3px', right: '-5px',
-                    width: '8px', height: '8px', background: '#f59e0b',
-                    borderRadius: '50%', border: '1px solid #0a0a0a',
-                  }} title="ยังไม่ได้เชื่อม LINE" />
-                )}
               </Link>
-
-              {/* เมนูหลัก */}
               {user.role && (
-                <Link to={dashboardLink[user.role]}
-                  style={{ color: '#f0e6cc', textDecoration: 'none', fontSize: '0.9rem' }}>
+                <Link to={dashboardLink[user.role]} style={{ color: '#f0e6cc', textDecoration: 'none', fontSize: '0.9rem' }}>
                   {dashboardLabel[user.role]}
                 </Link>
               )}
-
-              {/* Role badge */}
               {roleLabel[user.role] && (
                 <span style={{
-                  background: '#1a1a1a',
-                  border: `1px solid ${roleLabel[user.role].color}`,
-                  color: roleLabel[user.role].color,
-                  borderRadius: '999px',
-                  padding: '0.15rem 0.6rem',
-                  fontSize: '0.72rem', fontWeight: '600',
+                  background: '#1a1a1a', border: `1px solid ${roleLabel[user.role].color}`,
+                  color: roleLabel[user.role].color, borderRadius: '999px',
+                  padding: '0.15rem 0.6rem', fontSize: '0.72rem', fontWeight: '600',
                 }}>
                   {roleLabel[user.role].text}
                 </span>
               )}
-
-              {/* ชื่อ */}
               <span style={{ color: '#a08050', fontSize: '0.85rem' }}>สวัสดี, {user.name}</span>
-
-              <button onClick={handleLogout} className="btn btn-outline"
-                style={{ padding: '0.25rem 0.7rem', fontSize: '0.82rem' }}>
+              <button onClick={handleLogout} className="btn btn-outline" style={{ padding: '0.25rem 0.7rem', fontSize: '0.82rem' }}>
                 ออกจากระบบ
               </button>
             </>
           )}
         </div>
 
-        {/* Mobile right side */}
-        <div className="show-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          {/* แจ้งเตือน (แสดงตลอดเมื่อ login) */}
-          {user && (
-            <Link to="/notifications" onClick={closeMenu}
-              style={{ position: 'relative', color: '#c9a227', textDecoration: 'none', fontSize: '1.3rem' }}>
-              🔔
-              {unreadCount > 0 && (
-                <span style={{
-                  position: 'absolute', top: '-4px', right: '-7px',
-                  background: '#e74c3c', color: 'white', borderRadius: '999px',
-                  fontSize: '0.6rem', padding: '0 4px', minWidth: '16px', textAlign: 'center',
-                }}>{unreadCount}</span>
-              )}
-              {user.role === 'customer' && !user.line_user_id && unreadCount === 0 && (
-                <span style={{
-                  position: 'absolute', top: '-3px', right: '-5px',
-                  width: '8px', height: '8px', background: '#f59e0b',
-                  borderRadius: '50%', border: '1px solid #0a0a0a',
-                }} />
-              )}
-            </Link>
-          )}
+        {/* ─── Mobile (<768px) ─── */}
+        <div className="show-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {!user ? (
+            /* ยังไม่ login → ปุ่มตรงเลย */
+            <>
+              <Link to="/login"    style={navBtnOutline}>เข้าสู่ระบบ</Link>
+              <Link to="/register" style={navBtnGold}>สมัครสมาชิก</Link>
+            </>
+          ) : (
+            /* login แล้ว → ชื่อ + 🔔 + ☰ */
+            <>
+              {/* ชื่อ */}
+              <span style={{
+                color: '#c9a227', fontSize: '0.82rem', fontWeight: '600',
+                maxWidth: '80px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {user.name}
+              </span>
 
-          {/* Hamburger button */}
-          <button
-            onClick={() => setMenuOpen(o => !o)}
-            style={{
-              background: 'none', border: '1px solid #2a2a2a',
-              borderRadius: '6px', padding: '0.3rem 0.5rem',
-              color: '#c9a227', cursor: 'pointer', fontSize: '1rem',
-              lineHeight: 1,
-            }}
-            aria-label="เมนู"
-          >
-            {menuOpen ? '✕' : '☰'}
-          </button>
+              {/* ปุ่มแจ้งเตือน — กล่องเดียวกับ hamburger */}
+              <Link to="/notifications" onClick={closeMenu} style={{
+                position: 'relative',
+                width: '32px', height: '32px',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: 'transparent',
+                border: '1px solid #2a2a2a',
+                borderRadius: '7px',
+                textDecoration: 'none',
+                fontSize: '1rem',
+                lineHeight: 1,
+                flexShrink: 0,
+              }}>
+                🔔
+                {unreadCount > 0 && (
+                  <span style={{
+                    position: 'absolute', top: '-5px', right: '-5px',
+                    background: '#e74c3c', color: 'white', borderRadius: '999px',
+                    fontSize: '0.55rem', padding: '0 3px', minWidth: '14px',
+                    textAlign: 'center', lineHeight: '14px', height: '14px',
+                  }}>{unreadCount}</span>
+                )}
+              </Link>
+
+              {/* Hamburger */}
+              <button onClick={() => setMenuOpen(o => !o)} style={{
+                width: '32px', height: '32px',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: 'transparent',
+                border: '1px solid #2a2a2a',
+                borderRadius: '7px',
+                color: '#c9a227',
+                fontSize: '1rem',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}>
+                {menuOpen ? '✕' : '☰'}
+              </button>
+            </>
+          )}
         </div>
       </nav>
 
-      {/* Mobile dropdown menu */}
-      {menuOpen && (
+      {/* Mobile Dropdown */}
+      {menuOpen && user && (
         <div className="show-mobile" style={{
-          position: 'fixed', top: '60px', left: 0, right: 0,
-          background: '#1a1a1a', borderBottom: '1px solid #2a2a2a',
-          zIndex: 199, padding: '1rem',
-          display: 'flex', flexDirection: 'column', gap: '0.6rem',
+          position: 'fixed',
+          top: '60px', left: 0, right: 0,
+          background: '#111111',
+          borderBottom: '1px solid #2a2a2a',
+          zIndex: 199,
+          padding: '1rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.6rem',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
         }}>
-          {!user ? (
-            <>
-              <Link to="/login"    onClick={closeMenu} className="btn btn-outline" style={{ width: '100%' }}>เข้าสู่ระบบ</Link>
-              <Link to="/register" onClick={closeMenu} className="btn btn-gold"    style={{ width: '100%' }}>สมัครสมาชิก</Link>
-            </>
-          ) : (
-            <>
-              {/* ชื่อ + role */}
-              <div style={{
-                display: 'flex', alignItems: 'center', gap: '0.6rem',
-                padding: '0.4rem 0', borderBottom: '1px solid #2a2a2a', marginBottom: '0.2rem',
+          {/* ชื่อ + role */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: '0.6rem',
+            padding: '0.5rem 0', borderBottom: '1px solid #2a2a2a', marginBottom: '0.2rem',
+          }}>
+            <span style={{ color: '#a08050', fontSize: '0.9rem' }}>สวัสดี, {user.name}</span>
+            {roleLabel[user.role] && (
+              <span style={{
+                background: '#1a1a1a', border: `1px solid ${roleLabel[user.role].color}`,
+                color: roleLabel[user.role].color, borderRadius: '999px',
+                padding: '0.15rem 0.6rem', fontSize: '0.72rem', fontWeight: '600',
               }}>
-                <span style={{ color: '#f0e6cc', fontSize: '0.95rem' }}>สวัสดี, {user.name}</span>
-                {roleLabel[user.role] && (
-                  <span style={{
-                    border: `1px solid ${roleLabel[user.role].color}`,
-                    color: roleLabel[user.role].color,
-                    borderRadius: '999px', padding: '0.1rem 0.5rem', fontSize: '0.72rem',
-                  }}>
-                    {roleLabel[user.role].text}
-                  </span>
-                )}
-              </div>
+                {roleLabel[user.role].text}
+              </span>
+            )}
+          </div>
 
-              {/* LINE warning */}
-              {user.role === 'customer' && !user.line_user_id && (
-                <div style={{
-                  background: '#1a1000', border: '1px solid #c9a227',
-                  borderRadius: '6px', padding: '0.5rem 0.7rem',
-                  fontSize: '0.8rem', color: '#f5d48e',
-                }}>
-                  ⚠️ ยังไม่ได้เชื่อม LINE
-                </div>
-              )}
-
-              {/* เมนูหลัก */}
-              {user.role && (
-                <Link to={dashboardLink[user.role]} onClick={closeMenu}
-                  className="btn btn-outline" style={{ width: '100%' }}>
-                  {dashboardLabel[user.role]}
-                </Link>
-              )}
-
-              <button onClick={handleLogout} className="btn btn-danger" style={{ width: '100%' }}>
-                ออกจากระบบ
-              </button>
-            </>
+          {/* ลิงก์ dashboard */}
+          {user.role && (
+            <Link to={dashboardLink[user.role]} onClick={closeMenu} style={{
+              color: '#f0e6cc', textDecoration: 'none',
+              padding: '0.6rem 0.5rem', borderRadius: '8px',
+              fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem',
+            }}>
+              {user.role === 'customer' ? '📅' : user.role === 'owner' ? '🏪' : '👑'} {dashboardLabel[user.role]}
+            </Link>
           )}
+
+          <button onClick={handleLogout} className="btn btn-outline"
+            style={{ width: '100%', padding: '0.7rem', marginTop: '0.2rem' }}>
+            ออกจากระบบ
+          </button>
         </div>
+      )}
+
+      {/* Backdrop */}
+      {menuOpen && user && (
+        <div className="show-mobile" onClick={closeMenu} style={{
+          position: 'fixed', inset: 0, top: '60px',
+          background: 'rgba(0,0,0,0.4)', zIndex: 198,
+        }} />
       )}
     </>
   );
