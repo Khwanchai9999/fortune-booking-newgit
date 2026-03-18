@@ -174,7 +174,7 @@ router.get('/shop/:shopId', authMiddleware, roleMiddleware('owner', 'admin'), as
       `SELECT b.*,
               u.name as customer_name, u.phone as customer_phone,
               ts.date, ts.start_time, ts.end_time,
-              p.amount, p.status as payment_status, p.slip_url
+              p.id as payment_id, p.amount, p.status as payment_status, p.slip_url
        FROM bookings b
        JOIN users u ON b.customer_id = u.id
        JOIN time_slots ts ON b.slot_id = ts.id
