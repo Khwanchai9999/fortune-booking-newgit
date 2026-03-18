@@ -1,11 +1,12 @@
 // ===================================================
 // pages/Register.jsx
-// หน้าสมัครสมาชิก
+// หน้าสมัครสมาชิก — อัปเดต: เพิ่มปุ่ม LINE
 // ===================================================
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import LineLoginButton from '../components/LineLoginButton';
 
 export default function Register() {
   const navigate = useNavigate();
@@ -15,7 +16,7 @@ export default function Register() {
     email: '',
     password: '',
     confirmPassword: '',
-    role: 'customer', // ค่าเริ่มต้นเป็นลูกค้า
+    role: 'customer',
     phone: '',
   });
   const [error, setError] = useState('');
@@ -29,12 +30,10 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // ตรวจสอบ password ตรงกันไหม
     if (form.password !== form.confirmPassword) {
       return setError('รหัสผ่านไม่ตรงกัน');
     }
 
-    // ตรวจสอบความยาว password
     if (form.password.length < 8) {
       return setError('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
     }
@@ -49,7 +48,6 @@ export default function Register() {
         phone: form.phone,
       });
 
-      // สมัครสำเร็จ ไปหน้า login
       navigate('/login', { state: { message: 'สมัครสมาชิกสำเร็จ! กรุณาเข้าสู่ระบบ' } });
 
     } catch (err) {
@@ -79,6 +77,24 @@ export default function Register() {
         <div className="card">
           {error && <div className="alert alert-error">{error}</div>}
 
+          {/* ─── ปุ่ม LINE (สมัครด้วย LINE ได้เลย ไม่ต้องกรอก form) ─── */}
+          <LineLoginButton style={{ marginBottom: '0.5rem' }} />
+
+          <p style={{ textAlign: 'center', color: '#666', fontSize: '0.8rem', marginBottom: '1rem' }}>
+            สมัครด้วย LINE — ระบบสร้างบัญชีให้อัตโนมัติ
+          </p>
+
+          {/* divider */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: '0.75rem',
+            margin: '0.5rem 0 1.25rem', color: '#555',
+          }}>
+            <div style={{ flex: 1, height: 1, background: '#333' }} />
+            <span style={{ fontSize: '0.85rem' }}>หรือสมัครด้วยอีเมล</span>
+            <div style={{ flex: 1, height: 1, background: '#333' }} />
+          </div>
+
+          {/* ─── Form email ─── */}
           <form onSubmit={handleSubmit}>
 
             {/* เลือก role */}
@@ -106,7 +122,7 @@ export default function Register() {
                       value={opt.value}
                       checked={form.role === opt.value}
                       onChange={handleChange}
-                      style={{ display: 'none' }} // ซ่อน radio button จริง
+                      style={{ display: 'none' }}
                     />
                     {opt.label}
                   </label>
