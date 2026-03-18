@@ -5,6 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
+import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 
 export default function OwnerDashboard() {
   const [shop, setShop] = useState(null);
@@ -16,7 +17,9 @@ export default function OwnerDashboard() {
   // Form สร้างร้าน — เพิ่ม bank fields
   const [shopForm, setShopForm] = useState({
     name: '', description: '', category: '', price: '',
-    bank_name: '', bank_account: '', bank_account_name: ''
+    bank_name: '', bank_account: '', bank_account_name: '',
+    line_contact_url: '', line_id: '', contact_phone: '', contact_note: '',
+    owner_reminder_minutes: 30,
   });
   const [shopImage, setShopImage] = useState(null);
   const [shopMsg, setShopMsg] = useState('');
@@ -25,7 +28,9 @@ export default function OwnerDashboard() {
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '', description: '', category: '', price: '',
-    bank_name: '', bank_account: '', bank_account_name: ''
+    bank_name: '', bank_account: '', bank_account_name: '',
+    line_contact_url: '', line_id: '', contact_phone: '', contact_note: '',
+    owner_reminder_minutes: 30,
   });
   const [editImage, setEditImage] = useState(null);
   const [editMsg, setEditMsg] = useState('');
@@ -88,6 +93,11 @@ export default function OwnerDashboard() {
       bank_name: shop.bank_name || '',
       bank_account: shop.bank_account || '',
       bank_account_name: shop.bank_account_name || '',
+      line_contact_url: shop.line_contact_url || '',
+      line_id: shop.line_id || '',
+      contact_phone: shop.contact_phone || '',
+      contact_note: shop.contact_note || '',
+      owner_reminder_minutes: shop.owner_reminder_minutes || 30,
     });
     setEditMode(true);
     setEditMsg('');
@@ -156,10 +166,9 @@ export default function OwnerDashboard() {
 
   if (loading) return <div className="spinner" />;
 
-  // fields สำหรับ form สร้าง/แก้ไขร้าน
+  // fields สำหรับ form สร้าง/แก้ไขร้าน (category แยกออกเป็น select ต่างหาก)
   const shopFields = [
     { name: 'name',              label: 'ชื่อร้าน',      placeholder: 'เช่น ร้านอาจารย์แมว' },
-    { name: 'category',          label: 'ประเภท',         placeholder: 'เช่น ไพ่ทาโรต์, โหราศาสตร์' },
     { name: 'price',             label: 'ราคา (บาท)',     placeholder: '500', type: 'number' },
     { name: 'bank_name',         label: 'ธนาคาร',         placeholder: 'เช่น กสิกรไทย, ไทยพาณิชย์' },
     { name: 'bank_account',      label: 'เลขบัญชี',      placeholder: 'เช่น 123-4-56789-0' },
@@ -191,6 +200,22 @@ export default function OwnerDashboard() {
               </div>
             ))}
 
+            {/* Category Select — ใส่หลัง name (index 0) */}
+            <div className="form-group">
+              <label className="form-label">ประเภทร้าน <span style={{ color: '#e74c3c' }}>*</span></label>
+              <select
+                className="form-input"
+                value={shopForm.category}
+                onChange={(e) => setShopForm(p => ({ ...p, category: e.target.value }))}
+                required
+              >
+                <option value="">— เลือกประเภท —</option>
+                {SHOP_CATEGORIES.map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+
             <div className="form-group">
               <label className="form-label">คำอธิบายร้าน</label>
               <textarea className="form-input" rows="3"
@@ -202,6 +227,36 @@ export default function OwnerDashboard() {
               <label className="form-label">รูปหน้าปกร้าน</label>
               <input type="file" accept="image/*" className="form-input"
                 onChange={(e) => setShopImage(e.target.files[0])} />
+            </div>
+
+            {/* ===== ช่องทางติดต่อร้าน ===== */}
+            <div style={{
+              borderTop: '1px solid #2a2a2a',
+              marginTop: '1rem',
+              paddingTop: '1rem',
+            }}>
+              <p style={{ color: '#c9a227', fontSize: '0.85rem', marginBottom: '1rem' }}>
+                💬 ช่องทางติดต่อร้าน <span style={{ color: '#666' }}>(สำหรับแจ้งลูกค้าเมื่อถึงเวลานัด)</span>
+              </p>
+              {[
+                { name: 'line_contact_url', label: 'ลิงก์ LINE ร้าน', placeholder: 'https://line.me/ti/p/xxx' },
+                { name: 'line_id',          label: 'LINE ID ร้าน',    placeholder: '@fortuneshop' },
+                { name: 'contact_phone',    label: 'เบอร์โทรร้าน',   placeholder: '08X-XXX-XXXX' },
+              ].map(f => (
+                <div key={f.name} className="form-group">
+                  <label className="form-label">{f.label}</label>
+                  <input type="text" className="form-input" placeholder={f.placeholder}
+                    value={shopForm[f.name]}
+                    onChange={(e) => setShopForm(p => ({ ...p, [f.name]: e.target.value }))} />
+                </div>
+              ))}
+              <div className="form-group">
+                <label className="form-label">คำแนะนำการติดต่อ</label>
+                <textarea className="form-input" rows="2"
+                  placeholder="เช่น ติดต่อได้ทุกวัน 9:00-21:00 น. แอดไลน์แจ้งเลขจองด้วยนะคะ"
+                  value={shopForm.contact_note}
+                  onChange={(e) => setShopForm(p => ({ ...p, contact_note: e.target.value }))} />
+              </div>
             </div>
 
             <button type="submit" className="btn btn-gold" style={{ width: '100%', padding: '0.8rem' }}>
@@ -230,6 +285,22 @@ export default function OwnerDashboard() {
               </div>
             ))}
 
+            {/* Category Select */}
+            <div className="form-group">
+              <label className="form-label">ประเภทร้าน <span style={{ color: '#e74c3c' }}>*</span></label>
+              <select
+                className="form-input"
+                value={editForm.category}
+                onChange={(e) => setEditForm(p => ({ ...p, category: e.target.value }))}
+                required
+              >
+                <option value="">— เลือกประเภท —</option>
+                {SHOP_CATEGORIES.map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+
             <div className="form-group">
               <label className="form-label">คำอธิบายร้าน</label>
               <textarea className="form-input" rows="3"
@@ -241,6 +312,71 @@ export default function OwnerDashboard() {
               <label className="form-label">รูปหน้าปกร้าน (เว้นว่างถ้าไม่เปลี่ยน)</label>
               <input type="file" accept="image/*" className="form-input"
                 onChange={(e) => setEditImage(e.target.files[0])} />
+            </div>
+
+            {/* ===== ช่องทางติดต่อร้าน ===== */}
+            <div style={{
+              borderTop: '1px solid #2a2a2a',
+              marginTop: '1rem',
+              paddingTop: '1rem',
+            }}>
+              <p style={{ color: '#c9a227', fontSize: '0.85rem', marginBottom: '1rem' }}>
+                💬 ช่องทางติดต่อร้าน <span style={{ color: '#666' }}>(สำหรับแจ้งลูกค้าเมื่อถึงเวลานัด)</span>
+              </p>
+              {[
+                { name: 'line_contact_url', label: 'ลิงก์ LINE ร้าน', placeholder: 'https://line.me/ti/p/xxx' },
+                { name: 'line_id',          label: 'LINE ID ร้าน',    placeholder: '@fortuneshop' },
+                { name: 'contact_phone',    label: 'เบอร์โทรร้าน',   placeholder: '08X-XXX-XXXX' },
+              ].map(f => (
+                <div key={f.name} className="form-group">
+                  <label className="form-label">{f.label}</label>
+                  <input type="text" className="form-input" placeholder={f.placeholder}
+                    value={editForm[f.name]}
+                    onChange={(e) => setEditForm(p => ({ ...p, [f.name]: e.target.value }))} />
+                </div>
+              ))}
+              <div className="form-group">
+                <label className="form-label">คำแนะนำการติดต่อ</label>
+                <textarea className="form-input" rows="2"
+                  placeholder="เช่น ติดต่อได้ทุกวัน 9:00-21:00 น."
+                  value={editForm.contact_note}
+                  onChange={(e) => setEditForm(p => ({ ...p, contact_note: e.target.value }))} />
+              </div>
+
+              {/* แจ้งเตือนร้านค้าล่วงหน้า */}
+              <div className="form-group">
+                <label className="form-label">
+                  🔔 แจ้งเตือนร้านล่วงหน้า
+                  <span style={{ color: '#666', fontWeight: 400, fontSize: '0.8rem', marginLeft: '0.4rem' }}>
+                    (ระบบจะเตือนคุณก่อนถึงคิวลูกค้า)
+                  </span>
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem' }}>
+                  {[10, 15, 30, 60].map(m => (
+                    <button key={m} type="button"
+                      onClick={() => setEditForm(p => ({ ...p, owner_reminder_minutes: m }))}
+                      className="btn"
+                      style={{
+                        padding: '0.3rem 0.7rem', fontSize: '0.8rem',
+                        background: editForm.owner_reminder_minutes === m ? '#c9a227' : '#1a1a1a',
+                        color: editForm.owner_reminder_minutes === m ? '#000' : '#f0e6cc',
+                        border: `1px solid ${editForm.owner_reminder_minutes === m ? '#c9a227' : '#2a2a2a'}`,
+                      }}>
+                      {m} นาที
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <input type="number" className="form-input" min="1" max="1440"
+                    value={editForm.owner_reminder_minutes}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value);
+                      if (!isNaN(v) && v >= 1) setEditForm(p => ({ ...p, owner_reminder_minutes: v }));
+                    }}
+                    style={{ maxWidth: '90px' }} />
+                  <span style={{ color: '#a08050', fontSize: '0.85rem' }}>นาทีก่อนถึงคิว</span>
+                </div>
+              </div>
             </div>
 
             <div style={{ display: 'flex', gap: '0.8rem' }}>

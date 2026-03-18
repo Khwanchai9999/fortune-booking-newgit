@@ -5,6 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
+import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
@@ -278,7 +279,6 @@ export default function AdminDashboard() {
             <form onSubmit={handleSaveShop}>
               {[
                 { name: 'name',              label: 'ชื่อร้าน' },
-                { name: 'category',          label: 'ประเภท' },
                 { name: 'price',             label: 'ราคา (บาท)', type: 'number' },
                 { name: 'bank_name',         label: 'ธนาคาร' },
                 { name: 'bank_account',      label: 'เลขบัญชี' },
@@ -291,6 +291,19 @@ export default function AdminDashboard() {
                     onChange={(e) => setEditShopForm(p => ({ ...p, [field.name]: e.target.value }))} />
                 </div>
               ))}
+
+              {/* ✅ Category เป็น select */}
+              <div className="form-group">
+                <label className="form-label">ประเภทร้าน</label>
+                <select className="form-input"
+                  value={editShopForm.category || ''}
+                  onChange={(e) => setEditShopForm(p => ({ ...p, category: e.target.value }))}>
+                  <option value="">— เลือกประเภท —</option>
+                  {SHOP_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
 
               <div className="form-group">
                 <label className="form-label">คำอธิบายร้าน</label>

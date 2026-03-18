@@ -5,9 +5,12 @@
 
 import { useState } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 
 export default function Checkout() {
+  const { user } = useAuth();
   const { bookingId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,6 +126,36 @@ export default function Checkout() {
     <div className="container page" style={{ maxWidth: '600px' }}>
       <h1 className="page-title">ชำระเงิน</h1>
       <p className="page-subtitle">เลือกวิธีชำระเงิน</p>
+
+      {/* ⚠️ Warning: ยังไม่เชื่อม LINE */}
+      {user && !user.line_user_id && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.8rem',
+          background: '#1a1000',
+          border: '1px solid #c9a227',
+          borderRadius: '8px',
+          padding: '0.8rem 1rem',
+          marginBottom: '1.5rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <span style={{ fontSize: '1.2rem' }}>⚠️</span>
+            <span style={{ color: '#f5d48e', fontSize: '0.9rem' }}>
+              ยังไม่ได้เชื่อม LINE — จะ<strong>ไม่ได้รับแจ้งเตือน</strong>ก่อนถึงเวลานัด
+            </span>
+          </div>
+          <Link
+            to="/login"
+            className="btn btn-gold"
+            style={{ padding: '0.35rem 1rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+          >
+            เชื่อม LINE
+          </Link>
+        </div>
+      )}
 
       {/* สรุปการจอง */}
       {shop && slot && (

@@ -6,9 +6,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
+import { FILTER_CATEGORIES } from '../constants/shopCategories';
 
-// รายการประเภทดูดวง
-const CATEGORIES = ['ทั้งหมด', 'ไพ่ทาโรต์', 'โหราศาสตร์', 'ดูลายมือ', 'ดูไพ่ยิปซี', 'ฮวงจุ้ย'];
+// ใช้ FILTER_CATEGORIES จาก shared constants แทน hardcode ซ้ำ
+const CATEGORIES = FILTER_CATEGORIES;
 
 export default function Home() {
   const [shops, setShops] = useState([]);

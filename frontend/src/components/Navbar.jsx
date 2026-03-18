@@ -87,6 +87,15 @@ export default function Navbar() {
                   {unreadCount}
                 </span>
               )}
+              {/* จุดส้ม: ยังไม่เชื่อม LINE (แสดงเฉพาะ customer และไม่มี unread อื่น) */}
+              {user.role === 'customer' && !user.line_user_id && unreadCount === 0 && (
+                <span style={{
+                  position: 'absolute', top: '-3px', right: '-5px',
+                  width: '8px', height: '8px',
+                  background: '#f59e0b', borderRadius: '50%',
+                  border: '1px solid #0a0a0a',
+                }} title="ยังไม่ได้เชื่อม LINE" />
+              )}
             </Link>
 
             {/* เมนูตาม role */}

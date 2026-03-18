@@ -18,6 +18,7 @@ export default function ShopDetail() {
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [note, setNote] = useState('');
+  const [reminderMinutes, setReminderMinutes] = useState(60); // default 60 นาที
   const [loading, setLoading] = useState(true);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState('');
@@ -62,6 +63,7 @@ export default function ShopDetail() {
         shop_id: id,
         slot_id: selectedSlot.id,
         note,
+        customer_reminder_minutes: reminderMinutes,
       });
 
       const slotForCheckout = {
@@ -133,6 +135,37 @@ export default function ShopDetail() {
             </div>
             <span style={{ color: '#a08050', fontSize: '0.8rem' }}>ต่อครั้ง</span>
           </div>
+
+          {/* ข้อมูลติดต่อร้าน — แสดงเฉพาะ field ที่มีค่า */}
+          {(shop.line_contact_url || shop.line_id || shop.contact_phone || shop.contact_note) && (
+            <div style={{
+              marginTop: '1.2rem',
+              background: '#111',
+              border: '1px solid #2a2a2a',
+              borderRadius: '8px',
+              padding: '0.8rem 1rem',
+              display: 'grid',
+              gap: '0.5rem',
+            }}>
+              <p style={{ color: '#c9a227', fontSize: '0.8rem', marginBottom: '0.2rem' }}>💬 ติดต่อร้าน</p>
+              {shop.line_contact_url && (
+                <a href={shop.line_contact_url} target="_blank" rel="noopener noreferrer"
+                  className="btn btn-gold"
+                  style={{ padding: '0.4rem 1rem', fontSize: '0.85rem', textAlign: 'center', display: 'inline-block' }}>
+                  💬 ติดต่อทาง LINE
+                </a>
+              )}
+              {shop.line_id && (
+                <span style={{ color: '#f0e6cc', fontSize: '0.85rem' }}>LINE ID: <strong>{shop.line_id}</strong></span>
+              )}
+              {shop.contact_phone && (
+                <span style={{ color: '#f0e6cc', fontSize: '0.85rem' }}>📞 {shop.contact_phone}</span>
+              )}
+              {shop.contact_note && (
+                <span style={{ color: '#a08050', fontSize: '0.82rem' }}>📌 {shop.contact_note}</span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -196,6 +229,54 @@ export default function ShopDetail() {
             onChange={(e) => setNote(e.target.value)}
             style={{ resize: 'vertical' }}
           />
+        </div>
+      )}
+
+      {/* ตั้งเวลาแจ้งเตือนล่วงหน้า */}
+      {selectedSlot && user && (
+        <div className="form-group" style={{ maxWidth: '500px' }}>
+          <label className="form-label">
+            ⏰ แจ้งเตือนล่วงหน้า
+            <span style={{ color: '#666', fontWeight: 400, fontSize: '0.8rem', marginLeft: '0.5rem' }}>
+              (ระบบจะเตือนคุณก่อนถึงเวลานัด)
+            </span>
+          </label>
+          {/* Quick select buttons */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.6rem' }}>
+            {[15, 30, 60, 120, 180, 1440].map(m => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setReminderMinutes(m)}
+                className="btn"
+                style={{
+                  padding: '0.3rem 0.8rem',
+                  fontSize: '0.8rem',
+                  background: reminderMinutes === m ? '#c9a227' : '#1a1a1a',
+                  color: reminderMinutes === m ? '#000' : '#f0e6cc',
+                  border: `1px solid ${reminderMinutes === m ? '#c9a227' : '#2a2a2a'}`,
+                }}
+              >
+                {m < 60 ? `${m} นาที` : m === 1440 ? '1 วัน' : `${m / 60} ชม.`}
+              </button>
+            ))}
+          </div>
+          {/* Custom input */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <input
+              type="number"
+              className="form-input"
+              min="1"
+              max="1440"
+              value={reminderMinutes}
+              onChange={(e) => {
+                const v = parseInt(e.target.value);
+                if (!isNaN(v) && v >= 1 && v <= 1440) setReminderMinutes(v);
+              }}
+              style={{ maxWidth: '100px' }}
+            />
+            <span style={{ color: '#a08050', fontSize: '0.9rem' }}>นาทีก่อนถึงเวลานัด</span>
+          </div>
         </div>
       )}
 

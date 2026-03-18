@@ -7,7 +7,8 @@ const router = require('express').Router();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
-const { uploadShopImage } = require('../middleware/upload'); // ← เปลี่ยน
+const { uploadShopImage } = require('../middleware/upload');
+const { SHOP_CATEGORIES } = require('../constants/shopCategories');
 
 // ทุก route ในไฟล์นี้ต้องเป็น admin เท่านั้น
 router.use(authMiddleware);
@@ -152,8 +153,21 @@ router.get('/shops', async (req, res) => {
 router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => { // ← เปลี่ยน
   try {
     const { id } = req.params;
-    const { name, description, category, price, bank_name, bank_account, bank_account_name } = req.body;
-    const image_url = req.file ? req.file.path : undefined; // ← เปลี่ยน
+    const { name, description, category, price, bank_name, bank_account, bank_account_name,
+            line_contact_url, line_id, contact_phone, contact_note } = req.body;
+    const image_url = req.file ? req.file.path : undefined;
+
+    // ✅ validate category ถ้ามีการส่งมา
+    if (category && !SHOP_CATEGORIES.includes(category)) {
+      return res.status(400).json({
+        message: `ประเภทร้านไม่ถูกต้อง กรุณาเลือกจาก: ${SHOP_CATEGORIES.join(', ')}`
+      });
+    }
+
+    // ✅ validate line_contact_url ถ้ามีการส่งมา
+    if (line_contact_url && !line_contact_url.startsWith('https://')) {
+      return res.status(400).json({ message: 'ลิงก์ LINE ต้องขึ้นต้นด้วย https://' });
+    }
 
     const updates = [];
     const params = [];
@@ -166,6 +180,10 @@ router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => { 
     if (bank_name !== undefined)   { updates.push(`bank_name = $${paramCount++}`);   params.push(bank_name); }
     if (bank_account !== undefined){ updates.push(`bank_account = $${paramCount++}`);params.push(bank_account); }
     if (bank_account_name !== undefined) { updates.push(`bank_account_name = $${paramCount++}`); params.push(bank_account_name); }
+    if (line_contact_url !== undefined) { updates.push(`line_contact_url = $${paramCount++}`); params.push(line_contact_url || null); }
+    if (line_id !== undefined)     { updates.push(`line_id = $${paramCount++}`);     params.push(line_id || null); }
+    if (contact_phone !== undefined){ updates.push(`contact_phone = $${paramCount++}`); params.push(contact_phone || null); }
+    if (contact_note !== undefined) { updates.push(`contact_note = $${paramCount++}`);  params.push(contact_note || null); }
     if (image_url)   { updates.push(`image_url = $${paramCount++}`);   params.push(image_url); }
 
     if (updates.length === 0) {

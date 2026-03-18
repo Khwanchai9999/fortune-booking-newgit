@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 
 const STATUS_LABELS = {
   pending:   { label: 'รอยืนยัน',   class: 'badge-pending' },
@@ -22,6 +23,7 @@ const PAYMENT_LABELS = {
 };
 
 export default function MyBookings() {
+  const { user } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -73,6 +75,36 @@ export default function MyBookings() {
       <h1 className="page-title">การจองของฉัน</h1>
       <p className="page-subtitle">ประวัติการจองคิวดูดวงทั้งหมด</p>
 
+      {/* ⚠️ Warning: ยังไม่เชื่อม LINE */}
+      {user && !user.line_user_id && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.8rem',
+          background: '#1a1000',
+          border: '1px solid #c9a227',
+          borderRadius: '8px',
+          padding: '0.8rem 1rem',
+          marginBottom: '1.5rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <span style={{ fontSize: '1.2rem' }}>⚠️</span>
+            <span style={{ color: '#f5d48e', fontSize: '0.9rem' }}>
+              คุณยังไม่ได้เชื่อมบัญชี LINE — จะ<strong>ไม่ได้รับแจ้งเตือน</strong>ก่อนถึงเวลานัด
+            </span>
+          </div>
+          <Link
+            to="/login"
+            className="btn btn-gold"
+            style={{ padding: '0.35rem 1rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+          >
+            เชื่อม LINE
+          </Link>
+        </div>
+      )}
+
       {error && <div className="alert alert-error">{error}</div>}
 
       {bookings.length === 0 ? (
@@ -97,7 +129,70 @@ export default function MyBookings() {
   );
 }
 
-// ===== Component การ์ดการจอง =====
+// ===== Component แสดงข้อมูลติดต่อร้าน =====
+function ContactInfo({ booking }) {
+  const [copied, setCopied] = useState(false);
+
+  const copyText = `สวัสดีครับ/ค่ะ ผม/หนู ${booking.customer_name || ''} จองคิว #${booking.id} วันที่ ${new Date(booking.date).toLocaleDateString('th-TH')} เวลา ${booking.start_time?.slice(0,5)} น. ครับ/ค่ะ`;
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(copyText).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  return (
+    <div style={{
+      marginTop: '0.8rem',
+      padding: '0.8rem 1rem',
+      background: '#0d1a0d',
+      border: '1px solid #1a4a1a',
+      borderRadius: '8px',
+    }}>
+      <p style={{ color: '#4caf50', fontSize: '0.82rem', marginBottom: '0.6rem', fontWeight: '600' }}>
+        ✅ การจองยืนยันแล้ว — ติดต่อร้านได้เลย
+      </p>
+
+      <div style={{ display: 'grid', gap: '0.4rem', marginBottom: '0.8rem' }}>
+        {booking.line_contact_url && (
+          <a href={booking.line_contact_url} target="_blank" rel="noopener noreferrer"
+            className="btn btn-gold"
+            style={{ padding: '0.4rem 1rem', fontSize: '0.82rem', textAlign: 'center' }}>
+            💬 ติดต่อทาง LINE ของร้าน
+          </a>
+        )}
+        {booking.line_id && (
+          <span style={{ color: '#f0e6cc', fontSize: '0.82rem' }}>LINE ID: <strong>{booking.line_id}</strong></span>
+        )}
+        {booking.contact_phone && (
+          <span style={{ color: '#f0e6cc', fontSize: '0.82rem' }}>📞 {booking.contact_phone}</span>
+        )}
+        {booking.contact_note && (
+          <span style={{ color: '#a08050', fontSize: '0.80rem' }}>📌 {booking.contact_note}</span>
+        )}
+      </div>
+
+      {/* ปุ่ม Copy ข้อความนัดหมาย */}
+      <button
+        onClick={handleCopy}
+        style={{
+          width: '100%',
+          background: copied ? '#1a3a1a' : '#111',
+          border: `1px solid ${copied ? '#4caf50' : '#2a2a2a'}`,
+          color: copied ? '#4caf50' : '#a08050',
+          borderRadius: '6px',
+          padding: '0.4rem 0.8rem',
+          fontSize: '0.80rem',
+          cursor: 'pointer',
+          transition: 'all 0.2s',
+        }}
+      >
+        {copied ? '✅ คัดลอกแล้ว!' : '📋 Copy ข้อความแจ้งร้าน'}
+      </button>
+    </div>
+  );
+}
 function BookingCard({ booking, onCancel, canceling }) {
   const status = STATUS_LABELS[booking.status] || { label: booking.status, class: '' };
   const payStatus = PAYMENT_LABELS[booking.payment_status] || { label: '-', class: '' };
@@ -176,6 +271,12 @@ function BookingCard({ booking, onCancel, canceling }) {
         }}>
           📝 {booking.note}
         </div>
+      )}
+
+      {/* ข้อมูลติดต่อร้าน — แสดงเมื่อ confirmed หรือ paid */}
+      {['confirmed', 'completed'].includes(booking.status) &&
+       (booking.line_contact_url || booking.line_id || booking.contact_phone || booking.contact_note) && (
+        <ContactInfo booking={booking} />
       )}
 
       {/* แสดงข้อความเมื่อยกเลิกแล้ว */}

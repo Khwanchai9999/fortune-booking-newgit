@@ -16,11 +16,17 @@ const { sendLineMessage, messages } = require('../services/line');
 // ===================================================
 router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) => {
   // ดึงข้อมูลการจองจาก request
-  const { shop_id, slot_id, note } = req.body;
-  const customer_id = req.user.id; // เอา id ของผู้จองจาก JWT token
+  const { shop_id, slot_id, note, customer_reminder_minutes } = req.body;
+  const customer_id = req.user.id;
 
   if (!shop_id || !slot_id) {
     return res.status(400).json({ message: 'กรุณาเลือกร้านและช่วงเวลา' });
+  }
+
+  // validate reminder: ต้องเป็น 1–1440 นาที (max 1 วัน)
+  const reminderMins = customer_reminder_minutes ? parseInt(customer_reminder_minutes) : 60;
+  if (isNaN(reminderMins) || reminderMins < 1 || reminderMins > 1440) {
+    return res.status(400).json({ message: 'เวลาแจ้งเตือนต้องอยู่ระหว่าง 1–1440 นาที' });
   }
 
   // ใช้ client แบบ explicit เพื่อทำ Transaction
@@ -52,10 +58,10 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
 
     // ===== ขั้นที่ 2: สร้างการจอง =====
     const bookingResult = await client.query(
-      `INSERT INTO bookings (customer_id, shop_id, slot_id, note)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO bookings (customer_id, shop_id, slot_id, note, customer_reminder_minutes)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [customer_id, shop_id, slot_id, note]
+      [customer_id, shop_id, slot_id, note, reminderMins]
     );
     const booking = bookingResult.rows[0];
 
@@ -126,6 +132,8 @@ router.get('/my', authMiddleware, roleMiddleware('customer'), async (req, res) =
     const result = await pool.query(
       `SELECT b.*,
               s.name as shop_name, s.category,
+              s.line_contact_url, s.line_id, s.contact_phone, s.contact_note,
+              s.bank_name, s.bank_account, s.bank_account_name,
               ts.date, ts.start_time, ts.end_time,
               p.amount, p.status as payment_status, p.slip_url
        FROM bookings b
