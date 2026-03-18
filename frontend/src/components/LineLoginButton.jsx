@@ -6,19 +6,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 export default function LineLoginButton({ style = {} }) {
   const handleLineLogin = () => {
-    const url = `${API_URL}/api/auth/line/login`;
-
-    // Android LINE in-app browser fix
-    // เพิ่ม intent:// สำหรับ Android เพื่อเปิด external browser
-    const ua = navigator.userAgent || '';
-    const isAndroidLine = ua.includes('Android') && ua.includes('Line/');
-
-    if (isAndroidLine) {
-      // บังคับเปิด Chrome แทน LINE in-app browser
-      window.location.href = `intent:${url}#Intent;scheme=https;package=com.android.chrome;end`;
-    } else {
-      window.location.href = url;
-    }
+    window.location.href = `${API_URL}/api/auth/line/login`;
   };
 
   return (
