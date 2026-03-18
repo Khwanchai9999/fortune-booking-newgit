@@ -130,11 +130,68 @@ router.get('/line/login', (req, res) => {
       response_type: 'code',
       client_id:     LINE_LOGIN_CHANNEL_ID,
       redirect_uri:  LINE_CALLBACK_URL,
-      // state ควรเป็น random string ต่อ session เพื่อป้องกัน CSRF
-      // ในที่นี้ใช้ timestamp เป็นตัวอย่างง่ายๆ
       state:         'fortune_' + Date.now(),
       scope:         'profile openid',
     }).toString();
+
+  const ua = req.headers['user-agent'] || '';
+  const isLineApp = ua.includes('Line/');
+
+  // ถ้าเปิดจาก LINE in-app browser → แสดงหน้า HTML บอกให้เปิด browser ภายนอก
+  if (isLineApp) {
+    return res.send(`
+      <!DOCTYPE html>
+      <html lang="th">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>เปิดใน Browser</title>
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body {
+            font-family: sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: #f5f5f5;
+            padding: 1.5rem;
+          }
+          .card {
+            background: white;
+            border-radius: 16px;
+            padding: 2rem 1.5rem;
+            max-width: 320px;
+            width: 100%;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            text-align: center;
+          }
+          .icon { font-size: 3rem; margin-bottom: 1rem; }
+          h2 { color: #333; margin-bottom: 0.75rem; font-size: 1.2rem; }
+          p { color: #666; font-size: 0.9rem; line-height: 1.6; margin-bottom: 1.5rem; }
+          .btn {
+            display: block;
+            padding: 0.85rem 1.5rem;
+            background: #06C755;
+            color: white;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 1rem;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <div class="icon">🌐</div>
+          <h2>กรุณาเปิดใน Browser</h2>
+          <p>การเข้าสู่ระบบด้วย LINE ไม่รองรับใน LINE app<br>กรุณากดปุ่มด้านล่างเพื่อเปิด browser ภายนอก</p>
+          <a href="${lineAuthURL}" class="btn">เปิดใน Browser และเข้าสู่ระบบ</a>
+        </div>
+      </body>
+      </html>
+    `);
+  }
 
   res.redirect(lineAuthURL);
 });
@@ -184,9 +241,6 @@ router.get('/line/callback', async (req, res) => {
 
     if (found.rows.length === 0) {
       // CASE 1: ยังไม่มีในระบบ → สร้างใหม่
-      // email สร้างจาก lineUserId เพื่อหลีกเลี่ยง null constraint
-      // password random เพราะ user นี้ login ผ่าน LINE เท่านั้น
-      // line_user_id บันทึกทันที → รับ notification ได้เลย
       const fakeEmail  = `line_${lineUserId}@line.user`;
       const fakePwHash = await bcrypt.hash(Math.random().toString(36) + Date.now(), 10);
 
@@ -201,7 +255,6 @@ router.get('/line/callback', async (req, res) => {
     } else {
       // CASE 2: มีแล้ว → login ได้เลย
       user = found.rows[0];
-      // อัปเดตชื่อล่าสุดจาก LINE profile
       await pool.query('UPDATE users SET name = $1 WHERE id = $2', [displayName, user.id]);
       user.name = displayName;
       console.log(`✅ LINE: login สำเร็จ → ${displayName} (${lineUserId})`);
@@ -213,7 +266,6 @@ router.get('/line/callback', async (req, res) => {
       JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
     );
 
-    // frontend จะรอรับที่ /line-callback
     res.redirect(`${FRONTEND_URL}/line-callback?token=${jwtToken}&user=${userEncoded}`);
 
   } catch (err) {
