@@ -2,11 +2,9 @@
 // components/LineLoginButton.jsx
 // ===================================================
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-
 export default function LineLoginButton({ style = {} }) {
   const handleLineLogin = () => {
-    window.location.href = `${API_URL}/api/auth/line/login`;
+    window.location.href = 'https://fortune-booking-backend.onrender.com/api/auth/line/login';
   };
 
   return (
