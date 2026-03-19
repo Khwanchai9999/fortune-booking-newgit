@@ -1,6 +1,7 @@
 // ===================================================
 // pages/dashboard/AdminDashboard.jsx
-// หน้า Dashboard สำหรับ Admin
+// หน้า Dashboard สำหรับ Admin — จัดการทุกร้านได้ครบ
+// ✅ เพิ่ม: ดูการจองทุกร้าน, อนุมัติ/ปฏิเสธสลิป, เลื่อนนัด
 // ===================================================
 
 import { useState, useEffect } from 'react';
@@ -11,6 +12,8 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [shops, setShops] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [tab, setTab] = useState('stats');
   const [loading, setLoading] = useState(true);
 
@@ -25,31 +28,45 @@ export default function AdminDashboard() {
   const [editUserForm, setEditUserForm] = useState({});
   const [userMsg, setUserMsg] = useState('');
 
+  // state เลื่อนนัด
+  const [rescheduleBooking, setRescheduleBooking] = useState(null);
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [rescheduleMsg, setRescheduleMsg] = useState('');
+
+  // state ปฏิเสธสลิป
+  const [rejectModal, setRejectModal] = useState({ open: false, paymentId: null });
+  const [rejectReason, setRejectReason] = useState('');
+
+  // filter
+  const [bookingFilter, setBookingFilter] = useState('all');
+  const [paymentFilter, setPaymentFilter] = useState('all');
+
   useEffect(() => { fetchAll(); }, []);
 
   const fetchAll = async () => {
     try {
-      const [statsRes, usersRes, shopsRes] = await Promise.all([
+      const [statsRes, usersRes, shopsRes, bookingsRes, paymentsRes] = await Promise.all([
         api.get('/api/admin/stats'),
         api.get('/api/admin/users'),
         api.get('/api/admin/shops'),
+        api.get('/api/admin/bookings'),
+        api.get('/api/admin/payments'),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users);
       setShops(shopsRes.data.shops);
+      setBookings(bookingsRes.data.bookings);
+      setPayments(paymentsRes.data.payments);
     } catch { }
     finally { setLoading(false); }
   };
 
-  // เปิด/ปิดร้าน
+  // ===== ร้านค้า =====
   const toggleShop = async (shopId) => {
-    try {
-      await api.patch(`/api/admin/shops/${shopId}/toggle`);
-      fetchAll();
-    } catch { }
+    try { await api.patch(`/api/admin/shops/${shopId}/toggle`); fetchAll(); } catch { }
   };
 
-  // เปิด modal แก้ไขร้าน
   const handleOpenEditShop = (shop) => {
     setEditShop(shop);
     setEditShopForm({
@@ -65,7 +82,6 @@ export default function AdminDashboard() {
     setShopMsg('');
   };
 
-  // บันทึกแก้ไขร้าน
   const handleSaveShop = async (e) => {
     e.preventDefault();
     const formData = new FormData();
@@ -83,7 +99,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // ลบร้าน
   const handleDeleteShop = async (shopId, shopName) => {
     if (!confirm(`ยืนยันลบร้าน "${shopName}" ? ข้อมูลการจองทั้งหมดจะหายด้วย`)) return;
     try {
@@ -94,19 +109,13 @@ export default function AdminDashboard() {
     }
   };
 
-  // เปิด modal แก้ไขผู้ใช้
+  // ===== ผู้ใช้ =====
   const handleOpenEditUser = (user) => {
     setEditUser(user);
-    setEditUserForm({
-      name: user.name || '',
-      email: user.email || '',
-      role: user.role || 'customer',
-      phone: user.phone || '',
-    });
+    setEditUserForm({ name: user.name || '', email: user.email || '', role: user.role || 'customer', phone: user.phone || '' });
     setUserMsg('');
   };
 
-  // บันทึกแก้ไขผู้ใช้
   const handleSaveUser = async (e) => {
     e.preventDefault();
     try {
@@ -119,7 +128,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // ลบผู้ใช้
   const handleDeleteUser = async (userId, userName) => {
     if (!confirm(`ยืนยันลบผู้ใช้ "${userName}" ?`)) return;
     try {
@@ -130,16 +138,99 @@ export default function AdminDashboard() {
     }
   };
 
+  // ===== สลิป =====
+  const handleApprovePayment = async (paymentId) => {
+    try {
+      await api.patch(`/api/payments/${paymentId}/approve`);
+      fetchAll();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  const handleRejectPayment = async () => {
+    try {
+      await api.patch(`/api/payments/${rejectModal.paymentId}/reject`, { reason: rejectReason });
+      setRejectModal({ open: false, paymentId: null });
+      setRejectReason('');
+      fetchAll();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  // ===== การจอง =====
+  const handleUpdateBookingStatus = async (bookingId, status) => {
+    const label = { confirmed: 'ยืนยัน', canceled: 'ยกเลิก', completed: 'เสร็จสิ้น' }[status];
+    if (!confirm(`ยืนยัน${label}การจองนี้?`)) return;
+    try {
+      await api.patch(`/api/bookings/${bookingId}/status`, { status });
+      fetchAll();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  // ===== เลื่อนนัด =====
+  const handleOpenReschedule = async (booking) => {
+    setRescheduleBooking(booking);
+    setRescheduleMsg('');
+    setSlotsLoading(true);
+    try {
+      const res = await api.get(`/api/admin/slots/${booking.shop_id}`);
+      setAvailableSlots(res.data.slots);
+    } catch {
+      setAvailableSlots([]);
+    } finally {
+      setSlotsLoading(false);
+    }
+  };
+
+  const handleReschedule = async (newSlotId) => {
+    try {
+      await api.patch(`/api/bookings/${rescheduleBooking.id}/reschedule`, { new_slot_id: newSlotId });
+      setRescheduleMsg('✅ เลื่อนนัดสำเร็จ!');
+      fetchAll();
+      setTimeout(() => setRescheduleBooking(null), 1200);
+    } catch (err) {
+      setRescheduleMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
   if (loading) return <div className="spinner" />;
+
+  // ===== computed =====
+  const reviewingCount = payments.filter(p => p.status === 'reviewing').length;
+  const filteredBookings = bookingFilter === 'all' ? bookings : bookings.filter(b => b.status === bookingFilter);
+  const filteredPayments = paymentFilter === 'all' ? payments : payments.filter(p => p.status === paymentFilter);
+
+  const statusBadgeMap = {
+    pending:   'badge-pending',
+    confirmed: 'badge-confirmed',
+    canceled:  'badge-canceled',
+    completed: 'badge-confirmed',
+    reviewing: 'badge-pending',
+    paid:      'badge-confirmed',
+    failed:    'badge-canceled',
+    refunded:  'badge-canceled',
+  };
+
+  const tabs = [
+    { key: 'stats',    label: '📊 สถิติ' },
+    { key: 'bookings', label: `📅 การจอง (${bookings.length})` },
+    { key: 'payments', label: `💳 สลิป${reviewingCount > 0 ? ` 🔴${reviewingCount}` : ` (${payments.length})`}` },
+    { key: 'shops',    label: `🏪 ร้านค้า (${shops.length})` },
+    { key: 'users',    label: `👥 สมาชิก (${users.length})` },
+  ];
 
   const modalStyle = {
     position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)',
     display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-    zIndex: 1000, padding: '0',
+    zIndex: 1000,
   };
   const modalBoxStyle = {
     background: '#1a1a1a', border: '1px solid #2a2a2a',
-    borderRadius: '12px 12px 0 0',  /* slide up จากด้านล่างบนมือถือ */
+    borderRadius: '12px 12px 0 0',
     padding: '1.5rem',
     width: '100%', maxWidth: '560px',
     maxHeight: '92vh', overflowY: 'auto',
@@ -149,12 +240,13 @@ export default function AdminDashboard() {
     <div className="container page">
       <h1 className="page-title">Admin Dashboard</h1>
 
-      {/* Stats Cards */}
+      {/* ===== Stats Cards ===== */}
       {stats && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
           {[
-            { label: 'ร้านทั้งหมด', value: stats.total_shops, icon: '🏪' },
-            { label: 'รายได้รวม', value: `฿${Number(stats.total_revenue || 0).toLocaleString()}`, icon: '💰' },
+            { label: 'ร้านทั้งหมด',    value: stats.total_shops,                                      icon: '🏪' },
+            { label: 'รายได้รวม',      value: `฿${Number(stats.total_revenue || 0).toLocaleString()}`, icon: '💰' },
+            { label: 'รออนุมัติสลิป', value: reviewingCount,                                          icon: '⏳' },
             ...stats.users.map(u => ({ label: u.role, value: u.count, icon: '👤' })),
           ].map((item, i) => (
             <div key={i} className="card" style={{ textAlign: 'center' }}>
@@ -166,18 +258,18 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
-        {['stats', 'shops', 'users'].map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`btn ${tab === t ? 'btn-gold' : 'btn-outline'}`}
-            style={{ padding: '0.5rem 1.2rem' }}>
-            {{ stats: '📊 สถิติ', shops: `🏪 ร้านค้า (${shops.length})`, users: `👥 สมาชิก (${users.length})` }[t]}
+      {/* ===== Tabs ===== */}
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+        {tabs.map(t => (
+          <button key={t.key} onClick={() => setTab(t.key)}
+            className={`btn ${tab === t.key ? 'btn-gold' : 'btn-outline'}`}
+            style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
+            {t.label}
           </button>
         ))}
       </div>
 
-      {/* Tab: สถิติ */}
+      {/* ===== Tab: สถิติ ===== */}
       {tab === 'stats' && stats && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
           <div className="card">
@@ -204,9 +296,158 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Tab: ร้านค้า */}
+      {/* ===== Tab: การจอง ===== */}
+      {tab === 'bookings' && (
+        <div>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+            {['all', 'pending', 'confirmed', 'canceled', 'completed'].map(f => (
+              <button key={f} onClick={() => setBookingFilter(f)}
+                className={`btn ${bookingFilter === f ? 'btn-gold' : 'btn-outline'}`}
+                style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                {f === 'all' ? 'ทั้งหมด' : f}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'grid', gap: '0.8rem' }}>
+            {filteredBookings.length === 0 && (
+              <p style={{ color: '#a08050', textAlign: 'center', padding: '2rem' }}>ไม่มีการจอง</p>
+            )}
+            {filteredBookings.map(b => (
+              <div key={b.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.8rem' }}>
+                  <div>
+                    <p style={{ fontWeight: '600', marginBottom: '0.2rem' }}>🏪 {b.shop_name}</p>
+                    <p style={{ color: '#a08050', fontSize: '0.85rem' }}>
+                      👤 {b.customer_name}{b.customer_phone ? ` | 📞 ${b.customer_phone}` : ''}
+                    </p>
+                    <p style={{ color: '#a08050', fontSize: '0.85rem' }}>📅 {b.date} &nbsp;⏰ {b.start_time} – {b.end_time}</p>
+                    {b.note && <p style={{ color: '#666', fontSize: '0.8rem' }}>💬 {b.note}</p>}
+                    <p style={{ fontSize: '0.8rem', marginTop: '0.2rem' }}>
+                      💳 สลิป:{' '}
+                      <span className={`badge ${statusBadgeMap[b.payment_status] || 'badge-pending'}`} style={{ fontSize: '0.75rem' }}>
+                        {b.payment_status || '-'}
+                      </span>
+                      {b.slip_url && (
+                        <a href={b.slip_url} target="_blank" rel="noreferrer"
+                          style={{ color: '#c9a227', marginLeft: '0.5rem', fontSize: '0.8rem' }}>
+                          🖼️ ดูสลิป
+                        </a>
+                      )}
+                    </p>
+                    {b.payment_status === 'reviewing' && (
+                      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem' }}>
+                        <button onClick={() => handleApprovePayment(b.payment_id)}
+                          className="btn btn-gold" style={{ padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}>
+                          ✅ อนุมัติสลิป
+                        </button>
+                        <button onClick={() => setRejectModal({ open: true, paymentId: b.payment_id })}
+                          className="btn btn-danger" style={{ padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}>
+                          ❌ ปฏิเสธสลิป
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', alignItems: 'flex-end' }}>
+                    <span className={`badge ${statusBadgeMap[b.status] || 'badge-pending'}`}>{b.status}</span>
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {!['canceled', 'completed'].includes(b.status) && (
+                        <button onClick={() => handleOpenReschedule(b)}
+                          className="btn btn-outline" style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
+                          📅 เลื่อนนัด
+                        </button>
+                      )}
+                      {b.status === 'pending' && (
+                        <button onClick={() => handleUpdateBookingStatus(b.id, 'confirmed')}
+                          className="btn btn-gold" style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
+                          ✅ ยืนยัน
+                        </button>
+                      )}
+                      {b.status === 'confirmed' && (
+                        <button onClick={() => handleUpdateBookingStatus(b.id, 'completed')}
+                          className="btn btn-outline" style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
+                          🏁 เสร็จสิ้น
+                        </button>
+                      )}
+                      {!['canceled', 'completed'].includes(b.status) && (
+                        <button onClick={() => handleUpdateBookingStatus(b.id, 'canceled')}
+                          className="btn btn-danger" style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
+                          ❌ ยกเลิก
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ===== Tab: สลิป/ชำระเงิน ===== */}
+      {tab === 'payments' && (
+        <div>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+            {['all', 'reviewing', 'paid', 'pending', 'failed'].map(f => (
+              <button key={f} onClick={() => setPaymentFilter(f)}
+                className={`btn ${paymentFilter === f ? 'btn-gold' : 'btn-outline'}`}
+                style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                {f === 'all' ? 'ทั้งหมด' : f}
+                {f === 'reviewing' && reviewingCount > 0 && (
+                  <span style={{ marginLeft: '0.3rem', background: '#e74c3c', color: '#fff', borderRadius: '10px', padding: '0 5px', fontSize: '0.72rem' }}>
+                    {reviewingCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'grid', gap: '0.8rem' }}>
+            {filteredPayments.length === 0 && (
+              <p style={{ color: '#a08050', textAlign: 'center', padding: '2rem' }}>ไม่มีข้อมูล</p>
+            )}
+            {filteredPayments.map(p => (
+              <div key={p.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.8rem' }}>
+                  <div>
+                    <p style={{ fontWeight: '600', marginBottom: '0.2rem' }}>🏪 {p.shop_name}</p>
+                    <p style={{ color: '#a08050', fontSize: '0.85rem' }}>👤 {p.customer_name}</p>
+                    <p style={{ color: '#a08050', fontSize: '0.85rem' }}>📅 {p.date} &nbsp;⏰ {p.start_time}</p>
+                    <p style={{ color: '#c9a227', fontSize: '0.9rem', fontWeight: '600', marginTop: '0.2rem' }}>
+                      ฿{Number(p.amount).toLocaleString()}
+                    </p>
+                    {p.slip_url && (
+                      <a href={p.slip_url} target="_blank" rel="noreferrer"
+                        style={{ color: '#c9a227', fontSize: '0.8rem', textDecoration: 'underline' }}>
+                        🖼️ ดูสลิป
+                      </a>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-end' }}>
+                    <span className={`badge ${statusBadgeMap[p.status] || 'badge-pending'}`}>{p.status}</span>
+                    {p.status === 'reviewing' && (
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button onClick={() => handleApprovePayment(p.id)}
+                          className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                          ✅ อนุมัติ
+                        </button>
+                        <button onClick={() => setRejectModal({ open: true, paymentId: p.id })}
+                          className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                          ❌ ปฏิเสธ
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ===== Tab: ร้านค้า ===== */}
       {tab === 'shops' && (
-        <div className="scroll-x" style={{ display: 'grid', gap: '1rem' }}>
+        <div style={{ display: 'grid', gap: '1rem' }}>
           {shops.map(shop => (
             <div key={shop.id} className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
@@ -241,7 +482,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Tab: สมาชิก */}
+      {/* ===== Tab: สมาชิก ===== */}
       {tab === 'users' && (
         <div style={{ display: 'grid', gap: '0.5rem' }}>
           {users.map(user => (
@@ -272,13 +513,82 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      {/* ===== Modal เลื่อนนัด ===== */}
+      {rescheduleBooking && (
+        <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setRescheduleBooking(null)}>
+          <div style={modalBoxStyle}>
+            <h2 style={{ marginBottom: '0.5rem', fontSize: '1.1rem' }}>📅 เลื่อนนัด</h2>
+            <p style={{ color: '#a08050', fontSize: '0.85rem', marginBottom: '1rem' }}>
+              ร้าน: {rescheduleBooking.shop_name} | ลูกค้า: {rescheduleBooking.customer_name}<br />
+              นัดเดิม: {rescheduleBooking.date} {rescheduleBooking.start_time}
+            </p>
+            {rescheduleMsg && (
+              <div className={`alert ${rescheduleMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>
+                {rescheduleMsg}
+              </div>
+            )}
+            {slotsLoading ? (
+              <div className="spinner" />
+            ) : availableSlots.length === 0 ? (
+              <p style={{ color: '#a08050', textAlign: 'center', padding: '1rem' }}>ไม่มีช่วงเวลาว่างในร้านนี้</p>
+            ) : (
+              <div style={{ display: 'grid', gap: '0.5rem', maxHeight: '55vh', overflowY: 'auto' }}>
+                {availableSlots.map(slot => (
+                  <div key={slot.id} style={{
+                    background: '#111', border: '1px solid #2a2a2a', borderRadius: '8px',
+                    padding: '0.8rem 1rem',
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  }}>
+                    <span style={{ color: '#f5d48e', fontSize: '0.9rem' }}>
+                      📅 {slot.date} &nbsp; ⏰ {slot.start_time} – {slot.end_time}
+                    </span>
+                    <button onClick={() => handleReschedule(slot.id)}
+                      className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                      เลือก
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="btn btn-outline" style={{ width: '100%', marginTop: '1rem' }}
+              onClick={() => setRescheduleBooking(null)}>
+              ปิด
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Modal ปฏิเสธสลิป ===== */}
+      {rejectModal.open && (
+        <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setRejectModal({ open: false, paymentId: null })}>
+          <div style={{ ...modalBoxStyle, maxWidth: '420px' }}>
+            <h2 style={{ marginBottom: '1rem', fontSize: '1.1rem' }}>❌ ปฏิเสธสลิป</h2>
+            <div className="form-group">
+              <label className="form-label">เหตุผล (ไม่บังคับ)</label>
+              <textarea className="form-input" rows="3"
+                placeholder="เช่น สลิปไม่ชัด, ยอดเงินไม่ตรง..."
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)} />
+            </div>
+            <div style={{ display: 'flex', gap: '0.8rem' }}>
+              <button className="btn btn-danger" style={{ flex: 1 }} onClick={handleRejectPayment}>
+                ยืนยันปฏิเสธ
+              </button>
+              <button className="btn btn-outline" style={{ flex: 1 }}
+                onClick={() => setRejectModal({ open: false, paymentId: null })}>
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===== Modal แก้ไขร้าน ===== */}
       {editShop && (
         <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setEditShop(null)}>
           <div style={modalBoxStyle}>
             <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✏️ แก้ไขร้าน: {editShop.name}</h2>
             {shopMsg && <div className={`alert ${shopMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{shopMsg}</div>}
-
             <form onSubmit={handleSaveShop}>
               {[
                 { name: 'name',              label: 'ชื่อร้าน' },
@@ -294,8 +604,6 @@ export default function AdminDashboard() {
                     onChange={(e) => setEditShopForm(p => ({ ...p, [field.name]: e.target.value }))} />
                 </div>
               ))}
-
-              {/* ✅ Category เป็น select */}
               <div className="form-group">
                 <label className="form-label">ประเภทร้าน</label>
                 <select className="form-input"
@@ -307,28 +615,21 @@ export default function AdminDashboard() {
                   ))}
                 </select>
               </div>
-
               <div className="form-group">
                 <label className="form-label">คำอธิบายร้าน</label>
                 <textarea className="form-input" rows="3"
                   value={editShopForm.description || ''}
                   onChange={(e) => setEditShopForm(p => ({ ...p, description: e.target.value }))} />
               </div>
-
               <div className="form-group">
                 <label className="form-label">รูปหน้าปกร้าน (เว้นว่างถ้าไม่เปลี่ยน)</label>
                 <input type="file" accept="image/*" className="form-input"
                   onChange={(e) => setEditShopImage(e.target.files[0])} />
               </div>
-
               <div style={{ display: 'flex', gap: '0.8rem' }}>
-                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>
-                  💾 บันทึก
-                </button>
+                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>💾 บันทึก</button>
                 <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }}
-                  onClick={() => setEditShop(null)}>
-                  ยกเลิก
-                </button>
+                  onClick={() => setEditShop(null)}>ยกเลิก</button>
               </div>
             </form>
           </div>
@@ -341,7 +642,6 @@ export default function AdminDashboard() {
           <div style={modalBoxStyle}>
             <h2 style={{ marginBottom: '1.5rem', fontSize: '1.2rem' }}>✏️ แก้ไขผู้ใช้: {editUser.name}</h2>
             {userMsg && <div className={`alert ${userMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{userMsg}</div>}
-
             <form onSubmit={handleSaveUser}>
               {[
                 { name: 'name',  label: 'ชื่อ' },
@@ -355,7 +655,6 @@ export default function AdminDashboard() {
                     onChange={(e) => setEditUserForm(p => ({ ...p, [field.name]: e.target.value }))} />
                 </div>
               ))}
-
               <div className="form-group">
                 <label className="form-label">Role</label>
                 <select className="form-input"
@@ -366,15 +665,10 @@ export default function AdminDashboard() {
                   <option value="admin">admin — ผู้ดูแลระบบ</option>
                 </select>
               </div>
-
               <div style={{ display: 'flex', gap: '0.8rem' }}>
-                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>
-                  💾 บันทึก
-                </button>
+                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>💾 บันทึก</button>
                 <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }}
-                  onClick={() => setEditUser(null)}>
-                  ยกเลิก
-                </button>
+                  onClick={() => setEditUser(null)}>ยกเลิก</button>
               </div>
             </form>
           </div>

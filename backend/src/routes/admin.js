@@ -1,6 +1,6 @@
 // ===================================================
 // routes/admin.js
-// API สำหรับ Admin ดูภาพรวมทั้งระบบ
+// API สำหรับ Admin ดูภาพรวมทั้งระบบ + จัดการทุกร้านได้
 // ===================================================
 
 const router = require('express').Router();
@@ -150,21 +150,19 @@ router.get('/shops', async (req, res) => {
 // ===================================================
 // PUT /api/admin/shops/:id - แก้ไขข้อมูลร้าน (Admin)
 // ===================================================
-router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => { // ← เปลี่ยน
+router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => {
   try {
     const { id } = req.params;
     const { name, description, category, price, bank_name, bank_account, bank_account_name,
             line_contact_url, line_id, contact_phone, contact_note } = req.body;
     const image_url = req.file ? req.file.path : undefined;
 
-    // ✅ validate category ถ้ามีการส่งมา
     if (category && !SHOP_CATEGORIES.includes(category)) {
       return res.status(400).json({
         message: `ประเภทร้านไม่ถูกต้อง กรุณาเลือกจาก: ${SHOP_CATEGORIES.join(', ')}`
       });
     }
 
-    // ✅ validate line_contact_url ถ้ามีการส่งมา
     if (line_contact_url && !line_contact_url.startsWith('https://')) {
       return res.status(400).json({ message: 'ลิงก์ LINE ต้องขึ้นต้นด้วย https://' });
     }
@@ -239,5 +237,78 @@ router.delete('/shops/:id', async (req, res) => {
     res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
   }
 });
+
+
+// ===================================================
+// GET /api/admin/bookings - ดูการจองทุกร้าน (Admin)
+// ===================================================
+router.get('/bookings', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT b.*,
+             u.name as customer_name, u.phone as customer_phone,
+             s.name as shop_name, s.id as shop_id,
+             ts.date, ts.start_time, ts.end_time,
+             p.id as payment_id, p.amount, p.status as payment_status, p.slip_url
+      FROM bookings b
+      JOIN users u ON b.customer_id = u.id
+      JOIN shops s ON b.shop_id = s.id
+      JOIN time_slots ts ON b.slot_id = ts.id
+      LEFT JOIN payments p ON p.booking_id = b.id
+      ORDER BY ts.date DESC, ts.start_time DESC
+    `);
+    res.json({ bookings: result.rows });
+  } catch (err) {
+    console.error('Admin get bookings error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// GET /api/admin/payments - ดูการชำระเงินทุกร้าน (Admin)
+// ===================================================
+router.get('/payments', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT p.*,
+             b.id as booking_id, b.customer_id, b.status as booking_status,
+             s.name as shop_name, s.owner_id,
+             u.name as customer_name,
+             ts.date, ts.start_time
+      FROM payments p
+      JOIN bookings b ON p.booking_id = b.id
+      JOIN shops s ON b.shop_id = s.id
+      JOIN users u ON b.customer_id = u.id
+      JOIN time_slots ts ON b.slot_id = ts.id
+      ORDER BY p.created_at DESC
+    `);
+    res.json({ payments: result.rows });
+  } catch (err) {
+    console.error('Admin get payments error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
+
+// ===================================================
+// GET /api/admin/slots/:shopId - ดู slot ว่างของร้านใดก็ได้ (Admin)
+// ===================================================
+router.get('/slots/:shopId', async (req, res) => {
+  try {
+    const { shopId } = req.params;
+    const result = await pool.query(
+      `SELECT * FROM time_slots
+       WHERE shop_id = $1 AND is_booked = false AND date >= CURRENT_DATE
+       ORDER BY date, start_time`,
+      [shopId]
+    );
+    res.json({ slots: result.rows });
+  } catch (err) {
+    console.error('Admin get slots error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+  }
+});
+
 
 module.exports = router;
