@@ -43,6 +43,9 @@ export default function OwnerDashboard() {
   const [rejectModal, setRejectModal] = useState({ open: false, paymentId: null });
   const [rejectReason, setRejectReason] = useState('');
 
+  // Reschedule modal (owner เลื่อนนัดให้ลูกค้า)
+  const [rescheduleBooking, setRescheduleBooking] = useState(null);
+
   useEffect(() => { fetchMyShop(); }, []);
   useEffect(() => { if (shop) { fetchBookings(); fetchSlots(); } }, [shop]);
 
@@ -480,6 +483,17 @@ export default function OwnerDashboard() {
                               เสร็จสิ้น
                             </button>
                           )}
+                          {/* ปุ่มเลื่อนนัด — ให้ owner เลื่อนให้ลูกค้าได้ */}
+                          {['pending', 'confirmed'].includes(b.status) && (
+                            <button onClick={() => setRescheduleBooking(b)}
+                              style={{
+                                padding: '0.3rem 0.8rem', fontSize: '0.8rem',
+                                background: '#1a1500', border: '1px solid #c9a227',
+                                color: '#f5d48e', borderRadius: '6px', cursor: 'pointer',
+                              }}>
+                              📅 เลื่อนนัด
+                            </button>
+                          )}
                           {b.status === 'pending' && b.payment_status !== 'reviewing' && (
                             <button onClick={() => handleUpdateStatus(b.id, 'canceled')}
                               className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
@@ -603,6 +617,149 @@ export default function OwnerDashboard() {
           </div>
         </div>
       )}
+
+      {/* Modal เลื่อนนัด (owner) */}
+      {rescheduleBooking && (
+        <OwnerRescheduleModal
+          booking={rescheduleBooking}
+          shopId={shop?.id}
+          onClose={() => setRescheduleBooking(null)}
+          onSuccess={() => { setRescheduleBooking(null); fetchBookings(); }}
+        />
+      )}
+    </div>
+  );
+}
+// ===================================================
+// Modal เลื่อนนัด สำหรับ Owner
+// ===================================================
+function OwnerRescheduleModal({ booking, shopId, onClose, onSuccess }) {
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const fetchSlots = async () => {
+      try {
+        const res = await api.get(`/api/slots/${shopId}`);
+        const free = (res.data.slots || []).filter(
+          s => !s.is_booked && Number(s.id) !== Number(booking.slot_id)
+        );
+        setAvailableSlots(free);
+      } catch {
+        setError('โหลดช่วงเวลาว่างไม่สำเร็จ');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSlots();
+  }, [shopId, booking.slot_id]);
+
+  const handleSubmit = async () => {
+    if (!selectedSlotId) { setError('กรุณาเลือกช่วงเวลาใหม่'); return; }
+
+    const slot = availableSlots.find(s => Number(s.id) === Number(selectedSlotId));
+    if (!confirm(
+      `ยืนยันเลื่อนนัดให้ลูกค้า?\n\n` +
+      `👤 ${booking.customer_name}\n` +
+      `📅 วันใหม่: ${slot?.date}\n` +
+      `🕐 เวลาใหม่: ${slot?.start_time?.slice(0,5)} - ${slot?.end_time?.slice(0,5)} น.`
+    )) return;
+
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.patch(`/api/bookings/${booking.id}/reschedule`, { new_slot_id: Number(selectedSlotId) });
+      onSuccess();
+    } catch (err) {
+      setError(err.response?.data?.message || 'เลื่อนนัดไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const slotsByDate = availableSlots.reduce((acc, slot) => {
+    if (!acc[slot.date]) acc[slot.date] = [];
+    acc[slot.date].push(slot);
+    return acc;
+  }, {});
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 1000,
+      background: 'rgba(0,0,0,0.75)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
+    }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div style={{
+        background: '#1a1100', border: '1px solid #c9a227', borderRadius: '12px',
+        width: '100%', maxWidth: '480px', maxHeight: '80vh',
+        display: 'flex', flexDirection: 'column', overflow: 'hidden',
+      }}>
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.2rem', borderBottom: '1px solid #2a2000' }}>
+          <div>
+            <h3 style={{ margin: 0, color: '#f5d48e' }}>📅 เลื่อนนัดให้ลูกค้า</h3>
+            <p style={{ margin: '0.2rem 0 0', color: '#a08050', fontSize: '0.82rem' }}>
+              👤 {booking.customer_name} — นัดเดิม {booking.date} เวลา {booking.start_time?.slice(0,5)} น.
+            </p>
+          </div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#a08050', fontSize: '1.4rem', cursor: 'pointer' }}>×</button>
+        </div>
+
+        {/* Slots */}
+        <div style={{ overflowY: 'auto', padding: '1rem 1.2rem', flex: 1 }}>
+          {loading && <div style={{ textAlign: 'center', color: '#a08050', padding: '2rem' }}>⏳ กำลังโหลดช่วงเวลาว่าง...</div>}
+
+          {!loading && availableSlots.length === 0 && (
+            <div style={{ textAlign: 'center', color: '#a08050', padding: '2rem' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>😔</div>
+              ไม่มีช่วงเวลาว่างในขณะนี้
+            </div>
+          )}
+
+          {!loading && availableSlots.length > 0 && (
+            <div>
+              <p style={{ color: '#a08050', fontSize: '0.82rem', marginBottom: '0.8rem' }}>เลือกช่วงเวลาใหม่:</p>
+              {Object.entries(slotsByDate).sort(([a], [b]) => a.localeCompare(b)).map(([date, slots]) => (
+                <div key={date} style={{ marginBottom: '1rem' }}>
+                  <p style={{ color: '#f5d48e', fontSize: '0.82rem', fontWeight: '600', marginBottom: '0.4rem' }}>
+                    📅 {new Date(date).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    {slots.sort((a, b) => a.start_time.localeCompare(b.start_time)).map(slot => (
+                      <button key={slot.id} onClick={() => setSelectedSlotId(slot.id)}
+                        style={{
+                          padding: '0.4rem 0.9rem', borderRadius: '20px', cursor: 'pointer', fontSize: '0.82rem', transition: 'all 0.15s',
+                          border: `1px solid ${Number(selectedSlotId) === Number(slot.id) ? '#c9a227' : '#333'}`,
+                          background: Number(selectedSlotId) === Number(slot.id) ? '#2a1f00' : '#111',
+                          color: Number(selectedSlotId) === Number(slot.id) ? '#f5d48e' : '#a08050',
+                        }}>
+                        {slot.start_time.slice(0,5)} - {slot.end_time.slice(0,5)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {error && (
+            <div style={{ marginTop: '0.8rem', padding: '0.6rem 0.8rem', background: '#1a0000', border: '1px solid #5a1a1a', borderRadius: '6px', color: '#e74c3c', fontSize: '0.82rem' }}>
+              ⚠️ {error}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div style={{ padding: '0.8rem 1.2rem', borderTop: '1px solid #2a2000', display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
+          <button onClick={onClose} className="btn" style={{ background: '#222', color: '#a08050', border: '1px solid #333' }} disabled={submitting}>ยกเลิก</button>
+          <button onClick={handleSubmit} className="btn btn-gold" disabled={submitting || !selectedSlotId || loading}>
+            {submitting ? '⏳ กำลังเลื่อนนัด...' : '✅ ยืนยันเลื่อนนัด'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

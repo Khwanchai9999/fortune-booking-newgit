@@ -15,7 +15,6 @@ const { sendLineMessage, messages } = require('../services/line');
 // POST /api/bookings - จองคิว (เฉพาะลูกค้า)
 // ===================================================
 router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) => {
-  // ดึงข้อมูลการจองจาก request
   const { shop_id, slot_id, note, customer_reminder_minutes } = req.body;
   const customer_id = req.user.id;
 
@@ -23,40 +22,31 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     return res.status(400).json({ message: 'กรุณาเลือกร้านและช่วงเวลา' });
   }
 
-  // validate reminder: ต้องเป็น 1–1440 นาที (max 1 วัน)
   const reminderMins = customer_reminder_minutes ? parseInt(customer_reminder_minutes) : 60;
   if (isNaN(reminderMins) || reminderMins < 1 || reminderMins > 1440) {
     return res.status(400).json({ message: 'เวลาแจ้งเตือนต้องอยู่ระหว่าง 1–1440 นาที' });
   }
 
-  // ใช้ client แบบ explicit เพื่อทำ Transaction
-  // Transaction = ทำทุกอย่างหรือไม่ทำเลย (ป้องกันเวลาชนกัน)
   const client = await pool.connect();
 
   try {
-    await client.query('BEGIN'); // เริ่ม transaction
+    await client.query('BEGIN');
 
-    // ===== ขั้นที่ 1: ตรวจสอบว่าเวลาว่างไหม (ล็อคแถวนี้ไว้ก่อน) =====
-    // FOR UPDATE = ล็อคแถวนี้ไม่ให้คนอื่น query ได้ในเวลาเดียวกัน
-    // ป้องกันกรณีสองคนจองเวลาเดียวกันพร้อมกันพอดี
     const slotResult = await client.query(
       'SELECT * FROM time_slots WHERE id = $1 AND shop_id = $2 FOR UPDATE',
       [slot_id, shop_id]
     );
 
-    // ไม่พบ slot นี้
     if (!slotResult.rows[0]) {
       await client.query('ROLLBACK');
       return res.status(404).json({ message: 'ไม่พบช่วงเวลานี้' });
     }
 
-    // ถูกจองแล้ว!
     if (slotResult.rows[0].is_booked) {
       await client.query('ROLLBACK');
       return res.status(409).json({ message: 'ขออภัย เวลานี้ถูกจองแล้ว' });
     }
 
-    // ===== ขั้นที่ 2: สร้างการจอง =====
     const bookingResult = await client.query(
       `INSERT INTO bookings (customer_id, shop_id, slot_id, note, customer_reminder_minutes)
        VALUES ($1, $2, $3, $4, $5)
@@ -65,13 +55,11 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     );
     const booking = bookingResult.rows[0];
 
-    // ===== ขั้นที่ 3: ล็อคเวลาไม่ให้คนอื่นจองได้อีก =====
     await client.query(
       'UPDATE time_slots SET is_booked = true WHERE id = $1',
       [slot_id]
     );
 
-    // ===== ขั้นที่ 4: ดึงข้อมูลร้านสำหรับแจ้งเตือน =====
     const shopResult = await client.query(
       'SELECT s.name, u.line_user_id FROM shops s JOIN users u ON s.owner_id = u.id WHERE s.id = $1',
       [shop_id]
@@ -79,8 +67,6 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     const shop = shopResult.rows[0];
     const slot = slotResult.rows[0];
 
-    // ===== ขั้นที่ 5: สร้าง payment record (รอชำระเงิน) =====
-    // ดึงราคาจากร้าน
     const priceResult = await client.query('SELECT price FROM shops WHERE id = $1', [shop_id]);
     const price = priceResult.rows[0]?.price || 0;
 
@@ -89,10 +75,8 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
       [booking.id, price]
     );
 
-    await client.query('COMMIT'); // ✅ ทุกอย่างสำเร็จ บันทึกถาวร
+    await client.query('COMMIT');
 
-    // ===== ขั้นที่ 6: แจ้งเตือน (ทำหลัง commit เพราะไม่เกี่ยวกับ transaction) =====
-    // แจ้งเตือนลูกค้าผ่าน LINE
     const customerLineResult = await pool.query(
       'SELECT line_user_id FROM users WHERE id = $1', [customer_id]
     );
@@ -103,7 +87,6 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
       messages.bookingConfirmed(shop.name, slot.date, slot.start_time)
     );
 
-    // สร้าง notification ในระบบ
     await pool.query(
       'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
       [customer_id, `จองคิวร้าน "${shop.name}" สำเร็จ! กรุณาชำระเงินภายใน 24 ชั่วโมง`]
@@ -115,11 +98,11 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     });
 
   } catch (err) {
-    await client.query('ROLLBACK'); // ❌ มีข้อผิดพลาด ยกเลิกทุกอย่าง
+    await client.query('ROLLBACK');
     console.error('Booking error:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
   } finally {
-    client.release(); // คืน connection กลับ pool เสมอ
+    client.release();
   }
 });
 
@@ -160,7 +143,6 @@ router.get('/shop/:shopId', authMiddleware, roleMiddleware('owner', 'admin'), as
   try {
     const { shopId } = req.params;
 
-    // OWASP A01: เช็คว่าเป็นเจ้าของร้านนี้
     if (req.user.role === 'owner') {
       const shopCheck = await pool.query(
         'SELECT owner_id FROM shops WHERE id = $1', [shopId]
@@ -200,13 +182,11 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
-    // ตรวจสอบ status ที่อนุญาต
     const allowedStatuses = ['confirmed', 'canceled', 'completed'];
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ message: 'สถานะไม่ถูกต้อง' });
     }
 
-    // ดึงข้อมูลการจองพร้อมข้อมูลร้าน
     const bookingResult = await pool.query(
       `SELECT b.*, s.owner_id, s.name as shop_name,
               ts.date, ts.start_time, ts.end_time,
@@ -225,9 +205,6 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
 
     const booking = bookingResult.rows[0];
 
-    // OWASP A01: ตรวจสิทธิ์
-    // ลูกค้ายกเลิกได้เฉพาะการจองตัวเอง
-    // เจ้าของร้านยืนยัน/เสร็จสิ้นได้เฉพาะร้านตัวเอง
     if (req.user.role === 'customer') {
       if (Number(booking.customer_id) !== Number(req.user.id) || status !== 'canceled') {
         return res.status(403).json({ message: 'ลูกค้ายกเลิกได้เท่านั้น' });
@@ -238,20 +215,17 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
       }
     }
 
-    // อัปเดตสถานะ
     await pool.query(
       'UPDATE bookings SET status = $1 WHERE id = $2',
       [status, id]
     );
 
-    // ถ้ายกเลิก ให้คืนเวลาว่าง
     if (status === 'canceled') {
       await pool.query(
         'UPDATE time_slots SET is_booked = false WHERE id = $1',
         [booking.slot_id]
       );
 
-      // แจ้งเตือน LINE ว่าถูกยกเลิก
       sendLineMessage(
         booking.customer_line_id,
         messages.bookingCanceled(booking.shop_name, booking.date, booking.start_time)
@@ -265,5 +239,147 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
     res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
   }
 });
+
+
+// ===================================================
+// PATCH /api/bookings/:id/reschedule - เลื่อนนัด (ลูกค้า หรือ owner ของร้านนั้น)
+// ===================================================
+router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { new_slot_id } = req.body;
+
+  // ตรวจสอบ input
+  if (!new_slot_id) {
+    return res.status(400).json({ message: 'กรุณาเลือกช่วงเวลาใหม่' });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    // ===== ขั้นที่ 1: ดึงและล็อคข้อมูลการจองปัจจุบัน =====
+    const bookingResult = await client.query(
+      `SELECT b.*, s.name as shop_name, s.owner_id,
+              u.line_user_id as customer_line_id
+       FROM bookings b
+       JOIN shops s ON b.shop_id = s.id
+       JOIN users u ON b.customer_id = u.id
+       WHERE b.id = $1
+       FOR UPDATE`,
+      [id]
+    );
+
+    if (!bookingResult.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'ไม่พบการจองนี้' });
+    }
+
+    const booking = bookingResult.rows[0];
+
+    // ===== ขั้นที่ 2: ตรวจสิทธิ์ =====
+    // customer → เลื่อนได้เฉพาะ booking ของตัวเอง
+    // owner    → เลื่อนได้เฉพาะ booking ของร้านตัวเอง
+    // admin    → เลื่อนได้ทุก booking
+    const role = req.user.role;
+    if (role === 'customer' && Number(booking.customer_id) !== Number(req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ message: 'คุณไม่มีสิทธิ์เลื่อนการจองนี้' });
+    }
+    if (role === 'owner' && Number(booking.owner_id) !== Number(req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ message: 'คุณไม่มีสิทธิ์เลื่อนการจองของร้านนี้' });
+    }
+
+    // ===== ขั้นที่ 3: ห้ามเลื่อนถ้า canceled หรือ completed =====
+    if (['canceled', 'completed'].includes(booking.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        message: `ไม่สามารถเลื่อนนัดได้ เนื่องจากการจองมีสถานะ "${booking.status}"`
+      });
+    }
+
+    // ===== ขั้นที่ 4: ห้ามเลื่อนไปที่ slot เดิม =====
+    if (Number(booking.slot_id) === Number(new_slot_id)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'ช่วงเวลาใหม่ต้องแตกต่างจากช่วงเวลาเดิม' });
+    }
+
+    // ===== ขั้นที่ 5: ล็อคและตรวจสอบ new slot =====
+    const newSlotResult = await client.query(
+      'SELECT * FROM time_slots WHERE id = $1 FOR UPDATE',
+      [new_slot_id]
+    );
+
+    if (!newSlotResult.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'ไม่พบช่วงเวลาที่ต้องการเลื่อนไป' });
+    }
+
+    const newSlot = newSlotResult.rows[0];
+
+    // new slot ต้องเป็นของร้านเดิมเท่านั้น
+    if (Number(newSlot.shop_id) !== Number(booking.shop_id)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'ช่วงเวลาใหม่ต้องอยู่ในร้านเดิม' });
+    }
+
+    // new slot ต้องไม่ถูกจองแล้ว
+    if (newSlot.is_booked) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: 'ขออภัย ช่วงเวลาที่เลือกถูกจองไปแล้ว กรุณาเลือกช่วงเวลาอื่น' });
+    }
+
+    // ===== ขั้นที่ 6: คืน old slot → จอง new slot → update booking =====
+    // คืน slot เดิมให้ว่าง
+    await client.query(
+      'UPDATE time_slots SET is_booked = false WHERE id = $1',
+      [booking.slot_id]
+    );
+
+    // จอง slot ใหม่
+    await client.query(
+      'UPDATE time_slots SET is_booked = true WHERE id = $1',
+      [new_slot_id]
+    );
+
+    // อัปเดต booking ให้ชี้ไปที่ slot ใหม่
+    // ไม่สร้าง booking ใหม่ — update record เดิม
+    await client.query(
+      'UPDATE bookings SET slot_id = $1 WHERE id = $2',
+      [new_slot_id, id]
+    );
+
+    await client.query('COMMIT');
+
+    // ===== แจ้งเตือนหลัง commit =====
+    sendLineMessage(
+      booking.customer_line_id,
+      `📅 เลื่อนนัดสำเร็จ!\n\n` +
+      `🏪 ร้าน: ${booking.shop_name}\n` +
+      `📅 วันใหม่: ${newSlot.date}\n` +
+      `🕐 เวลาใหม่: ${newSlot.start_time} - ${newSlot.end_time}`
+    );
+
+    res.json({
+      message: 'เลื่อนนัดสำเร็จ!',
+      booking_id: id,
+      new_slot: {
+        id: newSlot.id,
+        date: newSlot.date,
+        start_time: newSlot.start_time,
+        end_time: newSlot.end_time,
+      }
+    });
+
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Reschedule error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
+  } finally {
+    client.release();
+  }
+});
+
 
 module.exports = router;

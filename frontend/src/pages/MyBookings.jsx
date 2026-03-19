@@ -1,6 +1,6 @@
 // ===================================================
 // pages/MyBookings.jsx
-// หน้าดูประวัติการจองของลูกค้า
+// หน้าดูประวัติการจองของลูกค้า + ฟีเจอร์เลื่อนนัด
 // ===================================================
 
 import { useState, useEffect } from 'react';
@@ -27,7 +27,9 @@ export default function MyBookings() {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [cancelingId, setCancelingId] = useState(null); // tracking ว่ากำลัง cancel id ไหน
+  const [cancelingId, setCancelingId] = useState(null);
+  // State สำหรับ reschedule modal
+  const [rescheduleBooking, setRescheduleBooking] = useState(null);
 
   useEffect(() => { fetchBookings(); }, []);
 
@@ -75,7 +77,6 @@ export default function MyBookings() {
       <h1 className="page-title">การจองของฉัน</h1>
       <p className="page-subtitle">ประวัติการจองคิวดูดวงทั้งหมด</p>
 
-      {/* ⚠️ Warning: ยังไม่เชื่อม LINE */}
       {user && !user.line_user_id && (
         <div style={{
           display: 'flex',
@@ -121,10 +122,240 @@ export default function MyBookings() {
               booking={booking}
               canceling={cancelingId === booking.id}
               onCancel={() => handleCancel(booking)}
+              onReschedule={() => setRescheduleBooking(booking)}
             />
           ))}
         </div>
       )}
+
+      {/* Reschedule Modal */}
+      {rescheduleBooking && (
+        <RescheduleModal
+          booking={rescheduleBooking}
+          onClose={() => setRescheduleBooking(null)}
+          onSuccess={() => {
+            setRescheduleBooking(null);
+            fetchBookings();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ===================================================
+// Modal เลื่อนนัด
+// ===================================================
+function RescheduleModal({ booking, onClose, onSuccess }) {
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  // โหลด time_slots ที่ยังว่างอยู่ของร้านนี้
+  useEffect(() => {
+    const fetchSlots = async () => {
+      try {
+        const res = await api.get(`/api/slots/${booking.shop_id}`);
+        // กรองเฉพาะ slot ที่ยังไม่ถูกจอง และไม่ใช่ slot ปัจจุบัน
+        const free = (res.data.slots || []).filter(
+          s => !s.is_booked && Number(s.id) !== Number(booking.slot_id)
+        );
+        setAvailableSlots(free);
+      } catch {
+        setError('โหลดช่วงเวลาว่างไม่สำเร็จ');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSlots();
+  }, [booking.shop_id, booking.slot_id]);
+
+  const handleSubmit = async () => {
+    if (!selectedSlotId) {
+      setError('กรุณาเลือกช่วงเวลาใหม่');
+      return;
+    }
+
+    const slot = availableSlots.find(s => Number(s.id) === Number(selectedSlotId));
+    const dateStr = slot ? new Date(slot.date).toLocaleDateString('th-TH', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    }) : '';
+    const timeStr = slot ? `${slot.start_time?.slice(0,5)} - ${slot.end_time?.slice(0,5)} น.` : '';
+
+    if (!confirm(
+      `ยืนยันเลื่อนนัด?\n\n` +
+      `🏪 ${booking.shop_name}\n` +
+      `📅 วันใหม่: ${dateStr}\n` +
+      `🕐 เวลาใหม่: ${timeStr}\n\n` +
+      `⚠️ ช่วงเวลาเดิมจะถูกคืนกลับให้ผู้อื่นจองได้`
+    )) return;
+
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.patch(`/api/bookings/${booking.id}/reschedule`, {
+        new_slot_id: Number(selectedSlotId)
+      });
+      onSuccess();
+    } catch (err) {
+      setError(err.response?.data?.message || 'เลื่อนนัดไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // จัดกลุ่ม slots ตามวันที่
+  const slotsByDate = availableSlots.reduce((acc, slot) => {
+    const d = slot.date;
+    if (!acc[d]) acc[d] = [];
+    acc[d].push(slot);
+    return acc;
+  }, {});
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 1000,
+      background: 'rgba(0,0,0,0.75)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: '1rem',
+    }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div style={{
+        background: '#1a1100',
+        border: '1px solid #c9a227',
+        borderRadius: '12px',
+        width: '100%', maxWidth: '480px',
+        maxHeight: '80vh',
+        display: 'flex', flexDirection: 'column',
+        overflow: 'hidden',
+      }}>
+        {/* Header */}
+        <div style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          padding: '1rem 1.2rem',
+          borderBottom: '1px solid #2a2000',
+        }}>
+          <div>
+            <h3 style={{ margin: 0, color: '#f5d48e' }}>📅 เลื่อนนัด</h3>
+            <p style={{ margin: '0.2rem 0 0', color: '#a08050', fontSize: '0.82rem' }}>
+              {booking.shop_name}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            style={{
+              background: 'none', border: 'none', color: '#a08050',
+              fontSize: '1.4rem', cursor: 'pointer', lineHeight: 1,
+            }}
+          >×</button>
+        </div>
+
+        {/* Current booking info */}
+        <div style={{
+          padding: '0.8rem 1.2rem',
+          background: '#111',
+          borderBottom: '1px solid #2a2000',
+          fontSize: '0.82rem', color: '#a08050',
+        }}>
+          <strong style={{ color: '#f0e6cc' }}>นัดเดิม:</strong>{' '}
+          {new Date(booking.date).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}{' '}
+          เวลา {booking.start_time?.slice(0,5)} - {booking.end_time?.slice(0,5)} น.
+        </div>
+
+        {/* Slots list */}
+        <div style={{ overflowY: 'auto', padding: '1rem 1.2rem', flex: 1 }}>
+          {loading && (
+            <div style={{ textAlign: 'center', color: '#a08050', padding: '2rem' }}>
+              ⏳ กำลังโหลดช่วงเวลาว่าง...
+            </div>
+          )}
+
+          {!loading && availableSlots.length === 0 && (
+            <div style={{ textAlign: 'center', color: '#a08050', padding: '2rem' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>😔</div>
+              ไม่มีช่วงเวลาว่างสำหรับร้านนี้ในขณะนี้
+            </div>
+          )}
+
+          {!loading && availableSlots.length > 0 && (
+            <div>
+              <p style={{ color: '#a08050', fontSize: '0.82rem', marginBottom: '0.8rem' }}>
+                เลือกช่วงเวลาใหม่ที่ต้องการ:
+              </p>
+              {Object.entries(slotsByDate).sort(([a], [b]) => a.localeCompare(b)).map(([date, slots]) => (
+                <div key={date} style={{ marginBottom: '1rem' }}>
+                  <p style={{
+                    color: '#f5d48e', fontSize: '0.82rem', fontWeight: '600',
+                    marginBottom: '0.4rem',
+                  }}>
+                    📅 {new Date(date).toLocaleDateString('th-TH', {
+                      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+                    })}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    {slots.sort((a, b) => a.start_time.localeCompare(b.start_time)).map(slot => (
+                      <button
+                        key={slot.id}
+                        onClick={() => setSelectedSlotId(slot.id)}
+                        style={{
+                          padding: '0.4rem 0.9rem',
+                          borderRadius: '20px',
+                          border: `1px solid ${Number(selectedSlotId) === Number(slot.id) ? '#c9a227' : '#333'}`,
+                          background: Number(selectedSlotId) === Number(slot.id) ? '#2a1f00' : '#111',
+                          color: Number(selectedSlotId) === Number(slot.id) ? '#f5d48e' : '#a08050',
+                          cursor: 'pointer',
+                          fontSize: '0.82rem',
+                          transition: 'all 0.15s',
+                        }}
+                      >
+                        {slot.start_time.slice(0,5)} - {slot.end_time.slice(0,5)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {error && (
+            <div style={{
+              marginTop: '0.8rem',
+              padding: '0.6rem 0.8rem',
+              background: '#1a0000',
+              border: '1px solid #5a1a1a',
+              borderRadius: '6px',
+              color: '#e74c3c',
+              fontSize: '0.82rem',
+            }}>
+              ⚠️ {error}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div style={{
+          padding: '0.8rem 1.2rem',
+          borderTop: '1px solid #2a2000',
+          display: 'flex', gap: '0.6rem', justifyContent: 'flex-end',
+        }}>
+          <button
+            onClick={onClose}
+            className="btn"
+            style={{ background: '#222', color: '#a08050', border: '1px solid #333' }}
+            disabled={submitting}
+          >
+            ยกเลิก
+          </button>
+          <button
+            onClick={handleSubmit}
+            className="btn btn-gold"
+            disabled={submitting || !selectedSlotId || loading}
+          >
+            {submitting ? '⏳ กำลังเลื่อนนัด...' : '✅ ยืนยันเลื่อนนัด'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -173,7 +404,6 @@ function ContactInfo({ booking }) {
         )}
       </div>
 
-      {/* ปุ่ม Copy ข้อความนัดหมาย */}
       <button
         onClick={handleCopy}
         style={{
@@ -193,12 +423,14 @@ function ContactInfo({ booking }) {
     </div>
   );
 }
-function BookingCard({ booking, onCancel, canceling }) {
+
+function BookingCard({ booking, onCancel, canceling, onReschedule }) {
   const status = STATUS_LABELS[booking.status] || { label: booking.status, class: '' };
   const payStatus = PAYMENT_LABELS[booking.payment_status] || { label: '-', class: '' };
 
-  // แสดงปุ่มยกเลิกเมื่อ: pending หรือ confirmed (และยังไม่ถูกยกเลิก/เสร็จสิ้น)
   const canCancel = ['pending', 'confirmed'].includes(booking.status);
+  // เลื่อนนัดได้เมื่อ pending หรือ confirmed เท่านั้น
+  const canReschedule = ['pending', 'confirmed'].includes(booking.status);
 
   return (
     <div className="card" style={{
@@ -248,7 +480,24 @@ function BookingCard({ booking, onCancel, canceling }) {
             </Link>
           )}
 
-          {/* ปุ่มยกเลิก — แสดงทั้ง pending และ confirmed */}
+          {/* ปุ่มเลื่อนนัด */}
+          {canReschedule && (
+            <button
+              onClick={onReschedule}
+              className="btn"
+              style={{
+                padding: '0.3rem 0.8rem',
+                fontSize: '0.8rem',
+                background: '#1a1500',
+                border: '1px solid #c9a227',
+                color: '#f5d48e',
+              }}
+            >
+              📅 เลื่อนนัด
+            </button>
+          )}
+
+          {/* ปุ่มยกเลิก */}
           {canCancel && (
             <button
               onClick={onCancel}
@@ -273,7 +522,7 @@ function BookingCard({ booking, onCancel, canceling }) {
         </div>
       )}
 
-      {/* ข้อมูลติดต่อร้าน — แสดงเมื่อ confirmed หรือ paid */}
+      {/* ข้อมูลติดต่อร้าน */}
       {['confirmed', 'completed'].includes(booking.status) &&
        (booking.line_contact_url || booking.line_id || booking.contact_phone || booking.contact_note) && (
         <ContactInfo booking={booking} />
