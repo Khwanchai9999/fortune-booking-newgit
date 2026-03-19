@@ -1,12 +1,11 @@
 // ===================================================
-// routes/auth.js  ── nodemailer + Gmail + OWASP password policy
+// routes/auth.js  ── Brevo API + OWASP password policy
 // ===================================================
 
 const router = require('express').Router();
 const bcrypt = require('bcrypt');
 const jwt    = require('jsonwebtoken');
 const axios  = require('axios');
-const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const pool   = require('../db');
 const authMiddleware = require('../middleware/auth');
@@ -27,16 +26,6 @@ function generateToken(user) {
   );
 }
 
-function createTransporter() {
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
-}
-
 // ===================================================
 // POST /api/auth/register
 // ===================================================
@@ -46,7 +35,6 @@ router.post('/register', async (req, res) => {
     if (!email || !password || !name)
       return res.status(400).json({ message: 'กรุณากรอกข้อมูลให้ครบ' });
 
-    // ✅ OWASP: ตรวจสอบรหัสผ่าน
     const { valid, errors } = validatePassword(password);
     if (!valid)
       return res.status(400).json({ message: errors[0], errors });
@@ -166,37 +154,51 @@ router.post('/forgot-password', async (req, res) => {
 
     const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
 
-    const transporter = createTransporter();
-    await transporter.sendMail({
-      from: `"Fortune Booking 🔮" <${process.env.SMTP_USER}>`,
-      to: email,
-      subject: '🔑 รีเซ็ตรหัสผ่าน Fortune Booking',
-      html: `
-        <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:2rem;
-                    background:#1a1a1a;color:#f5d48e;border-radius:12px;">
-          <h2 style="color:#c9a227;">🔮 Fortune Booking</h2>
-          <p>สวัสดีคุณ <strong>${user.name}</strong></p>
-          <p>คุณได้ขอรีเซ็ตรหัสผ่าน กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่</p>
-          <div style="text-align:center;margin:2rem 0;">
-            <a href="${resetLink}"
-               style="background:#c9a227;color:#000;padding:0.9rem 2rem;
-                      border-radius:8px;text-decoration:none;font-weight:bold;font-size:1rem;">
-              ตั้งรหัสผ่านใหม่
-            </a>
+    // ✅ ส่งผ่าน Brevo API (HTTPS — ใช้ได้บน Render Free)
+    const brevoRes = await axios.post(
+      'https://api.brevo.com/v3/smtp/email',
+      {
+        sender: {
+          name:  process.env.BREVO_FROM_NAME  || 'Fortune Booking',
+          email: process.env.BREVO_FROM_EMAIL,
+        },
+        to: [{ email }],
+        subject: '🔮 Fortune Booking — รีเซ็ตรหัสผ่าน',
+        htmlContent: `
+          <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:2rem;
+                      background:#1a1a1a;color:#f5d48e;border-radius:12px;">
+            <h2 style="color:#c9a227;">🔮 Fortune Booking</h2>
+            <p>สวัสดีคุณ <strong>${user.name}</strong></p>
+            <p>คุณได้ขอรีเซ็ตรหัสผ่าน กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่</p>
+            <div style="text-align:center;margin:2rem 0;">
+              <a href="${resetLink}"
+                 style="background:#c9a227;color:#000;padding:0.9rem 2rem;
+                        border-radius:8px;text-decoration:none;font-weight:bold;font-size:1rem;">
+                ตั้งรหัสผ่านใหม่
+              </a>
+            </div>
+            <p style="color:#a08050;font-size:0.85rem;">
+              ลิงก์นี้จะหมดอายุใน <strong>1 ชั่วโมง</strong><br>
+              หากคุณไม่ได้ขอรีเซ็ต สามารถเพิกเฉยอีเมลนี้ได้เลย
+            </p>
+            <hr style="border-color:#2a2a2a;margin:1.5rem 0;">
+            <p style="color:#555;font-size:0.8rem;text-align:center;">Fortune Booking — จองคิวดูดวง</p>
           </div>
-          <p style="color:#a08050;font-size:0.85rem;">
-            ลิงก์นี้จะหมดอายุใน <strong>1 ชั่วโมง</strong><br>
-            หากคุณไม่ได้ขอรีเซ็ต สามารถเพิกเฉยอีเมลนี้ได้เลย
-          </p>
-          <hr style="border-color:#2a2a2a;margin:1.5rem 0;">
-          <p style="color:#555;font-size:0.8rem;text-align:center;">Fortune Booking — จองคิวดูดวง</p>
-        </div>
-      `,
-    });
+        `,
+      },
+      {
+        headers: {
+          'api-key': process.env.BREVO_API_KEY,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
 
+    console.log('✅ Brevo email sent:', brevoRes.data);
     res.json(successMsg);
+
   } catch (err) {
-    console.error('Forgot password error:', err);
+    console.error('Forgot password error:', err.response?.data || err.message);
     res.status(500).json({ message: 'ส่งอีเมลไม่สำเร็จ กรุณาลองใหม่' });
   }
 });
@@ -209,7 +211,6 @@ router.post('/reset-password', async (req, res) => {
   if (!token || !password)
     return res.status(400).json({ message: 'ข้อมูลไม่ครบ' });
 
-  // ✅ OWASP: ตรวจสอบรหัสผ่านใหม่
   const { valid, errors } = validatePassword(password);
   if (!valid)
     return res.status(400).json({ message: errors[0], errors });
