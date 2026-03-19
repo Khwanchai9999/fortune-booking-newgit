@@ -1,5 +1,5 @@
 // ===================================================
-// routes/auth.js  ── ใช้ nodemailer + Gmail
+// routes/auth.js  ── nodemailer + Gmail + OWASP password policy
 // ===================================================
 
 const router = require('express').Router();
@@ -10,6 +10,7 @@ const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const pool   = require('../db');
 const authMiddleware = require('../middleware/auth');
+const { validatePassword } = require('../utils/passwordPolicy');
 
 const {
   LINE_LOGIN_CHANNEL_ID,
@@ -26,7 +27,6 @@ function generateToken(user) {
   );
 }
 
-// สร้าง Gmail transporter ครั้งเดียว
 function createTransporter() {
   return nodemailer.createTransport({
     service: 'gmail',
@@ -45,6 +45,11 @@ router.post('/register', async (req, res) => {
     const { email, password, name, role, phone } = req.body;
     if (!email || !password || !name)
       return res.status(400).json({ message: 'กรุณากรอกข้อมูลให้ครบ' });
+
+    // ✅ OWASP: ตรวจสอบรหัสผ่าน
+    const { valid, errors } = validatePassword(password);
+    if (!valid)
+      return res.status(400).json({ message: errors[0], errors });
 
     const allowedRoles = ['customer', 'owner'];
     const userRole = allowedRoles.includes(role) ? role : 'customer';
@@ -131,7 +136,6 @@ router.post('/forgot-password', async (req, res) => {
   if (!email)
     return res.status(400).json({ message: 'กรุณากรอกอีเมล' });
 
-  // ตอบ success เสมอ ป้องกันคนเดาว่าอีเมลไหนมีในระบบ
   const successMsg = { message: 'หากอีเมลนี้มีในระบบ คุณจะได้รับอีเมลภายในไม่กี่นาที' };
 
   try {
@@ -139,8 +143,6 @@ router.post('/forgot-password', async (req, res) => {
     if (!result.rows[0]) return res.json(successMsg);
 
     const user = result.rows[0];
-
-    // ป้องกัน LINE-only user (ไม่มีรหัสผ่านจริง)
     if (email.endsWith('@line.user')) return res.json(successMsg);
 
     // Rate limit: ไม่เกิน 3 ครั้ง/ชั่วโมง
@@ -152,11 +154,10 @@ router.post('/forgot-password', async (req, res) => {
     if (parseInt(recentTokens.rows[0].count) >= 3)
       return res.status(429).json({ message: 'ขอรีเซ็ตรหัสได้ไม่เกิน 3 ครั้ง/ชั่วโมง กรุณารอสักครู่' });
 
-    // ลบ token เก่า แล้วสร้างใหม่
     await pool.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
 
     const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // หมดอายุใน 1 ชั่วโมง
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
     await pool.query(
       'INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)',
@@ -165,7 +166,6 @@ router.post('/forgot-password', async (req, res) => {
 
     const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
 
-    // ส่งอีเมลผ่าน Gmail
     const transporter = createTransporter();
     await transporter.sendMail({
       from: `"Fortune Booking 🔮" <${process.env.SMTP_USER}>`,
@@ -189,9 +189,7 @@ router.post('/forgot-password', async (req, res) => {
             หากคุณไม่ได้ขอรีเซ็ต สามารถเพิกเฉยอีเมลนี้ได้เลย
           </p>
           <hr style="border-color:#2a2a2a;margin:1.5rem 0;">
-          <p style="color:#555;font-size:0.8rem;text-align:center;">
-            Fortune Booking — จองคิวดูดวง
-          </p>
+          <p style="color:#555;font-size:0.8rem;text-align:center;">Fortune Booking — จองคิวดูดวง</p>
         </div>
       `,
     });
@@ -211,8 +209,10 @@ router.post('/reset-password', async (req, res) => {
   if (!token || !password)
     return res.status(400).json({ message: 'ข้อมูลไม่ครบ' });
 
-  if (password.length < 6)
-    return res.status(400).json({ message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
+  // ✅ OWASP: ตรวจสอบรหัสผ่านใหม่
+  const { valid, errors } = validatePassword(password);
+  if (!valid)
+    return res.status(400).json({ message: errors[0], errors });
 
   try {
     const result = await pool.query(
