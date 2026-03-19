@@ -24,7 +24,10 @@ router.get('/:shopId', async (req, res) => {
       SELECT * FROM time_slots
       WHERE shop_id = $1
         AND is_booked = false
-        AND date >= CURRENT_DATE
+        AND (
+          date > CURRENT_DATE
+          OR (date = CURRENT_DATE AND start_time > (NOW() AT TIME ZONE 'Asia/Bangkok')::time)
+        )
     `;
 
     const params = [shopId];
@@ -56,6 +59,14 @@ router.post('/', authMiddleware, roleMiddleware('owner', 'admin'), async (req, r
 
     if (!shop_id || !date || !start_time || !end_time) {
       return res.status(400).json({ message: 'กรุณากรอกข้อมูลให้ครบ' });
+    }
+
+    // ตรวจสอบว่าวันที่และเวลาไม่ผ่านไปแล้ว (เทียบกับเวลาไทย)
+    const nowBKK = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
+    const todayStr = nowBKK.toISOString().split('T')[0];
+    const slotDateTime = new Date(`${date}T${start_time}:00+07:00`);
+    if (slotDateTime <= nowBKK) {
+      return res.status(400).json({ message: 'ไม่สามารถเพิ่มช่วงเวลาที่ผ่านไปแล้วได้' });
     }
 
     // OWASP A01: ตรวจว่าเป็นเจ้าของร้านนี้จริงๆ

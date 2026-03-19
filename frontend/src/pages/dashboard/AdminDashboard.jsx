@@ -38,6 +38,13 @@ export default function AdminDashboard() {
   const [rejectModal, setRejectModal] = useState({ open: false, paymentId: null });
   const [rejectReason, setRejectReason] = useState('');
 
+  // state จัดการ slot ของร้าน (admin)
+  const [slotShop, setSlotShop] = useState(null);       // ร้านที่กำลังจัดการ slot
+  const [shopSlots, setShopSlots] = useState([]);
+  const [shopSlotsAll, setShopSlotsAll] = useState([]); // รวม booked ด้วย
+  const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
+  const [slotMsg, setSlotMsg] = useState('');
+
   // filter
   const [bookingFilter, setBookingFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -166,6 +173,48 @@ export default function AdminDashboard() {
     try {
       await api.patch(`/api/bookings/${bookingId}/status`, { status });
       fetchAll();
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  // ===== จัดการ slot ของร้าน (admin) =====
+  const handleOpenSlotManager = async (shop) => {
+    setSlotShop(shop);
+    setSlotMsg('');
+    setSlotForm({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
+    await fetchShopSlots(shop.id);
+  };
+
+  const fetchShopSlots = async (shopId) => {
+    try {
+      // ดึง slot ที่ยังว่าง (future)
+      const res = await api.get(`/api/admin/slots/${shopId}`);
+      setShopSlots(res.data.slots);
+      // ดึง slot ทั้งหมด (รวม booked) โดยใช้ endpoint เจ้าของร้าน
+      const res2 = await api.get(`/api/slots/${shopId}/all`).catch(() => ({ data: { slots: [] } }));
+      setShopSlotsAll(res2.data.slots || []);
+    } catch { setShopSlots([]); }
+  };
+
+  const handleCreateSlot = async (e) => {
+    e.preventDefault();
+    setSlotMsg('');
+    try {
+      await api.post('/api/slots', { ...slotForm, shop_id: slotShop.id });
+      setSlotMsg('✅ เพิ่มช่วงเวลาสำเร็จ');
+      setSlotForm({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
+      await fetchShopSlots(slotShop.id);
+    } catch (err) {
+      setSlotMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  const handleDeleteSlot = async (slotId) => {
+    if (!confirm('ยืนยันลบช่วงเวลานี้?')) return;
+    try {
+      await api.delete(`/api/slots/${slotId}`);
+      await fetchShopSlots(slotShop.id);
     } catch (err) {
       alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
     }
@@ -471,6 +520,10 @@ export default function AdminDashboard() {
                     className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                     ✏️ แก้ไข
                   </button>
+                  <button onClick={() => handleOpenSlotManager(shop)}
+                    className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                    🕐 จัดการเวลา
+                  </button>
                   <button onClick={() => handleDeleteShop(shop.id, shop.name)}
                     className="btn btn-danger" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                     🗑️ ลบ
@@ -671,6 +724,98 @@ export default function AdminDashboard() {
                   onClick={() => setEditUser(null)}>ยกเลิก</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Modal จัดการเวลา (Slot Manager) ===== */}
+      {slotShop && (
+        <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setSlotShop(null)}>
+          <div style={{ ...modalBoxStyle, maxWidth: '600px' }}>
+            <h2 style={{ marginBottom: '0.3rem', fontSize: '1.1rem' }}>🕐 จัดการเวลา — {slotShop.name}</h2>
+            <p style={{ color: '#a08050', fontSize: '0.82rem', marginBottom: '1.2rem' }}>เพิ่มหรือลบช่วงเวลาการจองของร้านนี้</p>
+
+            {slotMsg && (
+              <div className={`alert ${slotMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`} style={{ marginBottom: '1rem' }}>
+                {slotMsg}
+              </div>
+            )}
+
+            {/* Form เพิ่ม slot */}
+            <form onSubmit={handleCreateSlot} style={{ marginBottom: '1.2rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.6rem', marginBottom: '0.6rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.8rem' }}>วันที่</label>
+                  <input type="date" className="form-input"
+                    min={new Date().toISOString().split('T')[0]}
+                    value={slotForm.date}
+                    onChange={(e) => setSlotForm(p => ({ ...p, date: e.target.value }))}
+                    required />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.8rem' }}>เวลาเริ่ม</label>
+                  <input type="time" className="form-input"
+                    value={slotForm.start_time}
+                    onChange={(e) => setSlotForm(p => ({ ...p, start_time: e.target.value }))}
+                    required />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.8rem' }}>เวลาสิ้นสุด</label>
+                  <input type="time" className="form-input"
+                    value={slotForm.end_time}
+                    onChange={(e) => setSlotForm(p => ({ ...p, end_time: e.target.value }))}
+                    required />
+                </div>
+              </div>
+              <div className="form-group" style={{ marginBottom: '0.8rem' }}>
+                <label className="form-label" style={{ fontSize: '0.8rem' }}>แจ้งเตือนล่วงหน้า</label>
+                <select className="form-input"
+                  value={slotForm.reminder_minutes}
+                  onChange={(e) => setSlotForm(p => ({ ...p, reminder_minutes: e.target.value }))}>
+                  <option value="30">30 นาทีก่อน</option>
+                  <option value="60">1 ชั่วโมงก่อน</option>
+                  <option value="120">2 ชั่วโมงก่อน</option>
+                  <option value="180">3 ชั่วโมงก่อน</option>
+                  <option value="360">6 ชั่วโมงก่อน</option>
+                  <option value="720">12 ชั่วโมงก่อน</option>
+                  <option value="1440">1 วันก่อน</option>
+                </select>
+              </div>
+              <button type="submit" className="btn btn-gold" style={{ width: '100%' }}>
+                ➕ เพิ่มช่วงเวลา
+              </button>
+            </form>
+
+            {/* รายการ slot ที่ว่าง */}
+            <h3 style={{ fontSize: '0.9rem', color: '#c9a227', marginBottom: '0.5rem' }}>
+              🟢 ช่วงเวลาที่ว่าง ({shopSlots.length})
+            </h3>
+            {shopSlots.length === 0 ? (
+              <p style={{ color: '#a08050', fontSize: '0.85rem', marginBottom: '1rem' }}>ไม่มีช่วงเวลาว่าง</p>
+            ) : (
+              <div style={{ display: 'grid', gap: '0.4rem', maxHeight: '35vh', overflowY: 'auto', marginBottom: '1rem' }}>
+                {shopSlots.map(slot => (
+                  <div key={slot.id} style={{
+                    background: '#111', border: '1px solid #2a2a2a', borderRadius: '6px',
+                    padding: '0.5rem 0.8rem',
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  }}>
+                    <span style={{ fontSize: '0.88rem', color: '#f5d48e' }}>
+                      📅 {slot.date} &nbsp; ⏰ {slot.start_time?.slice(0,5)} – {slot.end_time?.slice(0,5)}
+                    </span>
+                    <button onClick={() => handleDeleteSlot(slot.id)}
+                      style={{ background: 'none', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '1.1rem', lineHeight: 1 }}>
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button className="btn btn-outline" style={{ width: '100%' }}
+              onClick={() => setSlotShop(null)}>
+              ปิด
+            </button>
           </div>
         </div>
       )}
