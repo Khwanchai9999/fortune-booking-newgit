@@ -1,5 +1,5 @@
 // ===================================================
-// pages/Login.jsx  ── อัปเดต: เพิ่มปุ่ม LINE Login
+// pages/Login.jsx  ── อัปเดต: เพิ่มปุ่ม LINE Login + ลิงก์ลืมรหัสผ่าน
 // ===================================================
 
 import { useState } from 'react';
@@ -20,20 +20,25 @@ export default function Login() {
   // แสดง error จาก LINE callback (ถ้ามี)
   const lineError = searchParams.get('error');
   const lineErrorMsg =
-    lineError === 'line_cancelled' ? 'ยกเลิกการเข้าสู่ระบบด้วย LINE' :
-    lineError === 'line_failed'    ? 'เข้าสู่ระบบด้วย LINE ไม่สำเร็จ' : '';
+    lineError === 'line_cancelled'
+      ? 'ยกเลิกการเข้าสู่ระบบด้วย LINE'
+      : lineError === 'line_failed'
+      ? 'เข้าสู่ระบบด้วย LINE ไม่สำเร็จ'
+      : '';
 
   const handleChange = (e) => {
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
     setError('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+
     try {
       const res = await api.post('/api/auth/login', form);
       login(res.data.token, res.data.user);
+
       if (res.data.user.role === 'admin') navigate('/dashboard/admin');
       else if (res.data.user.role === 'owner') navigate('/dashboard/owner');
       else navigate('/');
@@ -45,16 +50,17 @@ export default function Login() {
   };
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '2rem',
-      background: 'radial-gradient(ellipse at center, #1a1000 0%, #0a0a0a 70%)',
-    }}>
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '2rem',
+        background: 'radial-gradient(ellipse at center, #1a1000 0%, #0a0a0a 70%)',
+      }}
+    >
       <div style={{ width: '100%', maxWidth: '420px' }}>
-
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>🔮</div>
@@ -63,47 +69,66 @@ export default function Login() {
         </div>
 
         <div className="card">
-
           {/* แสดง error */}
           {(error || lineErrorMsg) && (
             <div className="alert alert-error">{error || lineErrorMsg}</div>
           )}
 
-          {/* ─── ปุ่ม LINE Login ─── */}
+          {/* ปุ่ม LINE Login */}
           <LineLoginButton style={{ marginBottom: '1rem' }} />
 
           {/* divider */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: '0.75rem',
-            margin: '1rem 0', color: '#555',
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              margin: '1rem 0',
+              color: '#555',
+            }}
+          >
             <div style={{ flex: 1, height: 1, background: '#333' }} />
             <span style={{ fontSize: '0.85rem' }}>หรือเข้าสู่ระบบด้วยอีเมล</span>
             <div style={{ flex: 1, height: 1, background: '#333' }} />
           </div>
 
-          {/* ─── Form email/password ─── */}
+          {/* Form email/password */}
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label">อีเมล</label>
               <input
-                type="email" name="email" className="form-input"
+                type="email"
+                name="email"
+                className="form-input"
                 placeholder="example@email.com"
-                value={form.email} onChange={handleChange} required
+                value={form.email}
+                onChange={handleChange}
+                required
               />
             </div>
 
             <div className="form-group">
               <label className="form-label">รหัสผ่าน</label>
               <input
-                type="password" name="password" className="form-input"
+                type="password"
+                name="password"
+                className="form-input"
                 placeholder="••••••••"
-                value={form.password} onChange={handleChange} required
+                value={form.password}
+                onChange={handleChange}
+                required
               />
             </div>
 
+            <div style={{ textAlign: 'right', marginBottom: '0.5rem' }}>
+              <Link to="/forgot-password" style={{ color: '#a08050', fontSize: '0.85rem' }}>
+                ลืมรหัสผ่าน?
+              </Link>
+            </div>
+
             <button
-              type="submit" className="btn btn-gold"
+              type="submit"
+              className="btn btn-gold"
               style={{ width: '100%', padding: '0.8rem', fontSize: '1rem', marginTop: '0.5rem' }}
               disabled={loading}
             >
@@ -115,7 +140,9 @@ export default function Login() {
 
           <p style={{ textAlign: 'center', color: '#a08050', fontSize: '0.9rem' }}>
             ยังไม่มีบัญชี?{' '}
-            <Link to="/register" style={{ color: '#c9a227' }}>สมัครสมาชิก</Link>
+            <Link to="/register" style={{ color: '#c9a227' }}>
+              สมัครสมาชิก
+            </Link>
           </p>
         </div>
       </div>

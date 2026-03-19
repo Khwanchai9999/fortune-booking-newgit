@@ -1,11 +1,13 @@
 // ===================================================
-// routes/auth.js  ── อัปเดต: เพิ่ม LINE Login OAuth
+// routes/auth.js  ── ใช้ nodemailer + Gmail
 // ===================================================
 
 const router = require('express').Router();
 const bcrypt = require('bcrypt');
 const jwt    = require('jsonwebtoken');
 const axios  = require('axios');
+const nodemailer = require('nodemailer');
+const crypto = require('crypto');
 const pool   = require('../db');
 const authMiddleware = require('../middleware/auth');
 
@@ -22,6 +24,17 @@ function generateToken(user) {
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
+}
+
+// สร้าง Gmail transporter ครั้งเดียว
+function createTransporter() {
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
 }
 
 // ===================================================
@@ -110,11 +123,124 @@ router.put('/line', authMiddleware, async (req, res) => {
   }
 });
 
+// ===================================================
+// POST /api/auth/forgot-password
+// ===================================================
+router.post('/forgot-password', async (req, res) => {
+  const { email } = req.body;
+  if (!email)
+    return res.status(400).json({ message: 'กรุณากรอกอีเมล' });
+
+  // ตอบ success เสมอ ป้องกันคนเดาว่าอีเมลไหนมีในระบบ
+  const successMsg = { message: 'หากอีเมลนี้มีในระบบ คุณจะได้รับอีเมลภายในไม่กี่นาที' };
+
+  try {
+    const result = await pool.query('SELECT id, name FROM users WHERE email = $1', [email]);
+    if (!result.rows[0]) return res.json(successMsg);
+
+    const user = result.rows[0];
+
+    // ป้องกัน LINE-only user (ไม่มีรหัสผ่านจริง)
+    if (email.endsWith('@line.user')) return res.json(successMsg);
+
+    // Rate limit: ไม่เกิน 3 ครั้ง/ชั่วโมง
+    const recentTokens = await pool.query(
+      `SELECT COUNT(*) FROM password_reset_tokens
+       WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 hour'`,
+      [user.id]
+    );
+    if (parseInt(recentTokens.rows[0].count) >= 3)
+      return res.status(429).json({ message: 'ขอรีเซ็ตรหัสได้ไม่เกิน 3 ครั้ง/ชั่วโมง กรุณารอสักครู่' });
+
+    // ลบ token เก่า แล้วสร้างใหม่
+    await pool.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // หมดอายุใน 1 ชั่วโมง
+
+    await pool.query(
+      'INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)',
+      [user.id, token, expiresAt]
+    );
+
+    const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
+
+    // ส่งอีเมลผ่าน Gmail
+    const transporter = createTransporter();
+    await transporter.sendMail({
+      from: `"Fortune Booking 🔮" <${process.env.SMTP_USER}>`,
+      to: email,
+      subject: '🔑 รีเซ็ตรหัสผ่าน Fortune Booking',
+      html: `
+        <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:2rem;
+                    background:#1a1a1a;color:#f5d48e;border-radius:12px;">
+          <h2 style="color:#c9a227;">🔮 Fortune Booking</h2>
+          <p>สวัสดีคุณ <strong>${user.name}</strong></p>
+          <p>คุณได้ขอรีเซ็ตรหัสผ่าน กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่</p>
+          <div style="text-align:center;margin:2rem 0;">
+            <a href="${resetLink}"
+               style="background:#c9a227;color:#000;padding:0.9rem 2rem;
+                      border-radius:8px;text-decoration:none;font-weight:bold;font-size:1rem;">
+              ตั้งรหัสผ่านใหม่
+            </a>
+          </div>
+          <p style="color:#a08050;font-size:0.85rem;">
+            ลิงก์นี้จะหมดอายุใน <strong>1 ชั่วโมง</strong><br>
+            หากคุณไม่ได้ขอรีเซ็ต สามารถเพิกเฉยอีเมลนี้ได้เลย
+          </p>
+          <hr style="border-color:#2a2a2a;margin:1.5rem 0;">
+          <p style="color:#555;font-size:0.8rem;text-align:center;">
+            Fortune Booking — จองคิวดูดวง
+          </p>
+        </div>
+      `,
+    });
+
+    res.json(successMsg);
+  } catch (err) {
+    console.error('Forgot password error:', err);
+    res.status(500).json({ message: 'ส่งอีเมลไม่สำเร็จ กรุณาลองใหม่' });
+  }
+});
+
+// ===================================================
+// POST /api/auth/reset-password
+// ===================================================
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = req.body;
+  if (!token || !password)
+    return res.status(400).json({ message: 'ข้อมูลไม่ครบ' });
+
+  if (password.length < 6)
+    return res.status(400).json({ message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
+
+  try {
+    const result = await pool.query(
+      `SELECT prt.*, u.email FROM password_reset_tokens prt
+       JOIN users u ON prt.user_id = u.id
+       WHERE prt.token = $1 AND prt.used = false AND prt.expires_at > NOW()`,
+      [token]
+    );
+
+    if (!result.rows[0])
+      return res.status(400).json({ message: 'ลิงก์หมดอายุหรือไม่ถูกต้อง กรุณาขอรีเซ็ตใหม่' });
+
+    const { user_id } = result.rows[0];
+    const hashed = await bcrypt.hash(password, 12);
+
+    await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, user_id]);
+    await pool.query('UPDATE password_reset_tokens SET used = true WHERE token = $1', [token]);
+
+    res.json({ message: 'ตั้งรหัสผ่านใหม่สำเร็จ! กรุณาเข้าสู่ระบบ' });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
+  }
+});
 
 // ===================================================
 // LINE LOGIN OAUTH
 // ===================================================
-
 router.get('/line/login', (req, res) => {
   if (!LINE_LOGIN_CHANNEL_ID)
     return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
@@ -133,11 +259,6 @@ router.get('/line/login', (req, res) => {
   const isLineApp = ua.includes('Line/');
 
   if (isLineApp) {
-    // intent:// บังคับ Android เปิดใน Chrome
-    // สำหรับ iOS LINE จะเปิด Safari อัตโนมัติเมื่อกด link ปกติ
-    const encodedURL = encodeURIComponent(lineAuthURL);
-    const intentURL = `intent://action/view;S.android.intent.extra.TEXT=${encodedURL};end`;
-
     return res.send(`
       <!DOCTYPE html>
       <html lang="th">
@@ -147,51 +268,17 @@ router.get('/line/login', (req, res) => {
         <title>เปิดใน Browser</title>
         <style>
           * { box-sizing: border-box; margin: 0; padding: 0; }
-          body {
-            font-family: sans-serif;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            background: #f5f5f5;
-            padding: 1.5rem;
-            text-align: center;
-          }
-          .card {
-            background: white;
-            border-radius: 16px;
-            padding: 2rem 1.5rem;
-            max-width: 320px;
-            width: 100%;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-          }
+          body { font-family: sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #f5f5f5; padding: 1.5rem; text-align: center; }
+          .card { background: white; border-radius: 16px; padding: 2rem 1.5rem; max-width: 320px; width: 100%; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
           .icon { font-size: 3rem; margin-bottom: 1rem; }
           h2 { color: #333; margin-bottom: 0.75rem; font-size: 1.2rem; }
           p { color: #666; font-size: 0.9rem; line-height: 1.6; margin-bottom: 1.5rem; }
-          .btn {
-            display: block;
-            padding: 0.85rem 1.5rem;
-            background: #06C755;
-            color: white;
-            border-radius: 8px;
-            text-decoration: none;
-            font-weight: bold;
-            font-size: 1rem;
-            margin-bottom: 0.75rem;
-          }
-          .hint {
-            font-size: 0.8rem;
-            color: #999;
-          }
+          .btn { display: block; padding: 0.85rem 1.5rem; background: #06C755; color: white; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 1rem; margin-bottom: 0.75rem; }
+          .hint { font-size: 0.8rem; color: #999; }
         </style>
         <script>
-          // พยายาม redirect ออกจาก in-app browser อัตโนมัติ
           window.onload = function() {
-            // วิธีที่ 1: location.href ปกติ (ใช้ได้บน iOS)
-            // วิธีที่ 2: window.open (บาง Android)
-            try {
-              window.open('${lineAuthURL}', '_system');
-            } catch(e) {}
+            try { window.open('${lineAuthURL}', '_system'); } catch(e) {}
           };
         </script>
       </head>
@@ -211,10 +298,8 @@ router.get('/line/login', (req, res) => {
   res.redirect(lineAuthURL);
 });
 
-
 router.get('/line/callback', async (req, res) => {
   const { code, error } = req.query;
-
   if (error || !code) {
     console.error('LINE callback error:', error);
     return res.redirect(`${FRONTEND_URL}/login?error=line_cancelled`);
@@ -240,15 +325,11 @@ router.get('/line/callback', async (req, res) => {
     const { userId: lineUserId, displayName } = profileRes.data;
 
     let user;
-    const found = await pool.query(
-      'SELECT * FROM users WHERE line_user_id = $1',
-      [lineUserId]
-    );
+    const found = await pool.query('SELECT * FROM users WHERE line_user_id = $1', [lineUserId]);
 
     if (found.rows.length === 0) {
       const fakeEmail  = `line_${lineUserId}@line.user`;
       const fakePwHash = await bcrypt.hash(Math.random().toString(36) + Date.now(), 10);
-
       const newRow = await pool.query(
         `INSERT INTO users (email, password, name, role, line_user_id)
          VALUES ($1, $2, $3, 'customer', $4)
@@ -268,14 +349,11 @@ router.get('/line/callback', async (req, res) => {
     const userEncoded = encodeURIComponent(
       JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
     );
-
     res.redirect(`${FRONTEND_URL}/line-callback?token=${jwtToken}&user=${userEncoded}`);
-
   } catch (err) {
     console.error('LINE callback error:', err.response?.data || err.message);
     res.redirect(`${FRONTEND_URL}/login?error=line_failed`);
   }
 });
-
 
 module.exports = router;
