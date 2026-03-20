@@ -1,8 +1,9 @@
 // ===================================================
 // pages/Login.jsx  ── อัปเดต: เพิ่มปุ่ม LINE Login + ลิงก์ลืมรหัสผ่าน
+//                    + แสดง countdown เมื่อถูกล็อค
 // ===================================================
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
@@ -17,6 +18,33 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // ── Lockout countdown ──────────────────────────────
+  const [lockedUntil, setLockedUntil]     = useState(null); // timestamp ms
+  const [countdown, setCountdown]         = useState(0);    // วินาทีที่เหลือ
+  const countdownRef                      = useRef(null);
+
+  useEffect(() => {
+    if (!lockedUntil) return;
+
+    const tick = () => {
+      const remaining = Math.ceil((lockedUntil - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setCountdown(0);
+        setLockedUntil(null);
+        setError('');
+        clearInterval(countdownRef.current);
+      } else {
+        setCountdown(remaining);
+      }
+    };
+    tick();
+    countdownRef.current = setInterval(tick, 1000);
+    return () => clearInterval(countdownRef.current);
+  }, [lockedUntil]);
+
+  const isLocked = lockedUntil && Date.now() < lockedUntil;
+  // ────────────────────────────────────────────────────
+
   // แสดง error จาก LINE callback (ถ้ามี)
   const lineError = searchParams.get('error');
   const lineErrorMsg =
@@ -28,11 +56,12 @@ export default function Login() {
 
   const handleChange = (e) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-    setError('');
+    if (!isLocked) setError('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLocked) return;
     setLoading(true);
 
     try {
@@ -43,10 +72,25 @@ export default function Login() {
       else if (res.data.user.role === 'owner') navigate('/dashboard/owner');
       else navigate('/');
     } catch (err) {
-      setError(err.response?.data?.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+      const data = err.response?.data;
+
+      // ถูกล็อค
+      if (err.response?.status === 429 && data?.lockedUntil) {
+        setLockedUntil(data.lockedUntil);
+        setError(data.message);
+      } else {
+        setError(data?.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  // format mm:ss
+  const formatCountdown = (secs) => {
+    const m = Math.floor(secs / 60).toString().padStart(2, '0');
+    const s = (secs % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
   };
 
   return (
@@ -72,6 +116,39 @@ export default function Login() {
           {/* แสดง error */}
           {(error || lineErrorMsg) && (
             <div className="alert alert-error">{error || lineErrorMsg}</div>
+          )}
+
+          {/* Lockout countdown banner */}
+          {isLocked && countdown > 0 && (
+            <div
+              style={{
+                background: '#2a1000',
+                border: '1px solid #8b3a00',
+                borderRadius: '8px',
+                padding: '0.9rem 1rem',
+                marginBottom: '1rem',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: '1.8rem', marginBottom: '0.25rem' }}>🔒</div>
+              <div style={{ color: '#f5d48e', fontWeight: 'bold', fontSize: '0.95rem' }}>
+                บัญชีถูกล็อคชั่วคราว
+              </div>
+              <div
+                style={{
+                  fontSize: '2rem',
+                  fontWeight: 'bold',
+                  color: '#c9a227',
+                  letterSpacing: '0.1em',
+                  margin: '0.3rem 0',
+                }}
+              >
+                {formatCountdown(countdown)}
+              </div>
+              <div style={{ color: '#a08050', fontSize: '0.82rem' }}>
+                กรุณารอจนครบเวลา แล้วลองใหม่อีกครั้ง
+              </div>
+            </div>
           )}
 
           {/* ปุ่ม LINE Login */}
@@ -104,6 +181,7 @@ export default function Login() {
                 value={form.email}
                 onChange={handleChange}
                 required
+                disabled={isLocked}
               />
             </div>
 
@@ -117,6 +195,7 @@ export default function Login() {
                 value={form.password}
                 onChange={handleChange}
                 required
+                disabled={isLocked}
               />
             </div>
 
@@ -130,9 +209,9 @@ export default function Login() {
               type="submit"
               className="btn btn-gold"
               style={{ width: '100%', padding: '0.8rem', fontSize: '1rem', marginTop: '0.5rem' }}
-              disabled={loading}
+              disabled={loading || isLocked}
             >
-              {loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
+              {loading ? 'กำลังเข้าสู่ระบบ...' : isLocked ? `ล็อคอยู่ (${formatCountdown(countdown)})` : 'เข้าสู่ระบบ'}
             </button>
           </form>
 

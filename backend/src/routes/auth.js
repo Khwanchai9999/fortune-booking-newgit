@@ -60,18 +60,75 @@ router.post('/register', async (req, res) => {
 });
 
 // ===================================================
-// POST /api/auth/login
+// POST /api/auth/login  ── พร้อม rate limiting (3 ครั้ง → ล็อค 5 นาที)
 // ===================================================
+const MAX_ATTEMPTS  = 3;
+const LOCKOUT_MS    = 5 * 60 * 1000; // 5 นาที
+
+// เก็บ attempt ใน memory (key = email หรือ ip)
+// สำหรับ production ควรใช้ Redis แทน
+const loginAttempts = new Map(); // key: email → { count, lockedUntil }
+
+function getAttemptRecord(email) {
+  if (!loginAttempts.has(email)) {
+    loginAttempts.set(email, { count: 0, lockedUntil: null });
+  }
+  return loginAttempts.get(email);
+}
+
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password)
       return res.status(400).json({ message: 'กรุณากรอกอีเมลและรหัสผ่าน' });
 
+    const record = getAttemptRecord(email.toLowerCase());
+    const now = Date.now();
+
+    // ตรวจสอบว่าถูกล็อคอยู่ไหม
+    if (record.lockedUntil && now < record.lockedUntil) {
+      const remainingMs  = record.lockedUntil - now;
+      const remainingSec = Math.ceil(remainingMs / 1000);
+      const remainingMin = Math.ceil(remainingSec / 60);
+      return res.status(429).json({
+        message: `บัญชีถูกล็อคชั่วคราว กรุณารออีก ${remainingMin} นาที`,
+        lockedUntil: record.lockedUntil,
+        remainingSeconds: remainingSec,
+      });
+    }
+
+    // รีเซ็ตถ้าหมดเวลาล็อคแล้ว
+    if (record.lockedUntil && now >= record.lockedUntil) {
+      record.count      = 0;
+      record.lockedUntil = null;
+    }
+
     const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
     const user = result.rows[0];
-    if (!user || !(await bcrypt.compare(password, user.password)))
-      return res.status(401).json({ message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' });
+    const isValid = user && (await bcrypt.compare(password, user.password));
+
+    if (!isValid) {
+      record.count += 1;
+      const attemptsLeft = MAX_ATTEMPTS - record.count;
+
+      if (record.count >= MAX_ATTEMPTS) {
+        record.lockedUntil = now + LOCKOUT_MS;
+        return res.status(429).json({
+          message: 'กรอกผิดเกิน 3 ครั้ง บัญชีถูกล็อค 5 นาที',
+          lockedUntil: record.lockedUntil,
+          remainingSeconds: Math.ceil(LOCKOUT_MS / 1000),
+        });
+      }
+
+      return res.status(401).json({
+        message: `อีเมลหรือรหัสผ่านไม่ถูกต้อง (เหลืออีก ${attemptsLeft} ครั้ง)`,
+        attemptsLeft,
+      });
+    }
+
+    // ล็อกอินสำเร็จ → รีเซ็ต attempt
+    record.count      = 0;
+    record.lockedUntil = null;
 
     const token = generateToken(user);
     res.json({
