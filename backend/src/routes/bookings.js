@@ -70,7 +70,7 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     );
 
     const shopResult = await client.query(
-      'SELECT s.name, u.line_user_id FROM shops s JOIN users u ON s.owner_id = u.id WHERE s.id = $1',
+      'SELECT s.name, s.owner_id, u.line_user_id FROM shops s JOIN users u ON s.owner_id = u.id WHERE s.id = $1',
       [shop_id]
     );
     const shop = shopResult.rows[0];
@@ -87,9 +87,10 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     await client.query('COMMIT');
 
     const customerLineResult = await pool.query(
-      'SELECT line_user_id FROM users WHERE id = $1', [customer_id]
+      'SELECT line_user_id, name FROM users WHERE id = $1', [customer_id]
     );
     const customerLineId = customerLineResult.rows[0]?.line_user_id;
+    const customerName = customerLineResult.rows[0]?.name || 'ลูกค้า';
 
     sendLineMessage(
       customerLineId,
@@ -98,8 +99,37 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
 
     await pool.query(
       'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
-      [customer_id, `จองคิวร้าน "${shop.name}" สำเร็จ! กรุณาชำระเงินภายใน 24 ชั่วโมง`]
+      [customer_id, `🔮 จองคิวร้าน "${shop.name}" สำเร็จ! กรุณาชำระเงินภายใน 24 ชั่วโมง`]
     );
+
+    // ── แจ้งเตือนเจ้าของร้านเมื่อมีการจองใหม่ ──
+    if (shop.line_user_id) {
+      sendLineMessage(
+        shop.line_user_id,
+        messages.newBooking(shop.name, customerName, slot.date, slot.start_time)
+      );
+    }
+    await pool.query(
+      'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+      [shop.owner_id, `🔔 มีการจองใหม่จากลูกค้า "${customerName}" เวลา ${String(slot.start_time).slice(0,5)} น.`]
+    );
+
+    // ── แจ้งเตือน admin ทุกคนเมื่อมีการจองใหม่ ──
+    const admins = await pool.query(
+      `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+    );
+    for (const admin of admins.rows) {
+      if (admin.line_user_id) {
+        sendLineMessage(
+          admin.line_user_id,
+          messages.adminNewBooking(shop.name, customerName, slot.date, slot.start_time)
+        );
+      }
+      await pool.query(
+        'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+        [admin.id, `🔔 [ระบบ] มีการจองใหม่ ร้าน "${shop.name}" ลูกค้า "${customerName}"`]
+      );
+    }
 
     res.status(201).json({
       message: 'จองคิวสำเร็จ! กรุณาชำระเงิน',

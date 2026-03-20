@@ -115,7 +115,7 @@ router.post('/:bookingId/slip',
         // แจ้งเตือนเจ้าของร้านผ่าน LINE
         sendLineMessage(
           line_user_id,
-          `📎 มีสลิปรออนุมัติ!\n\nร้าน: ${shop_name}\nลูกค้า: ${customer_name}\n\nกรุณาตรวจสอบและอนุมัติสลิปในระบบ`
+          messages.slipPending(shop_name, customer_name)
         );
 
         // แจ้งเตือนในระบบ
@@ -123,6 +123,20 @@ router.post('/:bookingId/slip',
           'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
           [owner_id, `📎 ลูกค้า "${customer_name}" ส่งสลิปรออนุมัติ กรุณาตรวจสอบ`]
         );
+
+        // ── แจ้งเตือน admin ทุกคน ──
+        const adminsSlip = await pool.query(
+          `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+        );
+        for (const admin of adminsSlip.rows) {
+          if (admin.line_user_id) {
+            sendLineMessage(admin.line_user_id, messages.adminSlipPending(shop_name, customer_name));
+          }
+          await pool.query(
+            'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+            [admin.id, `📎 [ระบบ] ร้าน "${shop_name}" มีสลิปจาก "${customer_name}" รออนุมัติ`]
+          );
+        }
       }
 
       res.json({ message: 'อัปโหลดสลิปสำเร็จ! กรุณารอเจ้าของร้านตรวจสอบ', slip_url });
@@ -190,6 +204,13 @@ router.patch('/:id/approve',
 
       // ส่ง LINE แจ้งลูกค้าว่าชำระเงินสำเร็จ
       sendLineMessage(p.line_user_id, messages.paymentReceived(p.shop_name, p.date, p.start_time));
+
+      // ── แจ้งเตือน admin เมื่ออนุมัติสลิป ──
+      const adminsApprove = await pool.query(`SELECT id, line_user_id FROM users WHERE role = 'admin'`);
+      for (const admin of adminsApprove.rows) {
+        await pool.query('INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+          [admin.id, `✅ [ระบบ] อนุมัติสลิปของ "${p.customer_name || 'ลูกค้า'}" ร้าน "${p.shop_name}" แล้ว`]);
+      }
 
       // แจ้งเตือนในระบบ
       await pool.query(

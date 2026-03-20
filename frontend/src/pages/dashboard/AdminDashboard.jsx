@@ -23,6 +23,11 @@ export default function AdminDashboard() {
   const [editShopImage, setEditShopImage] = useState(null);
   const [shopMsg, setShopMsg] = useState('');
 
+  // state ตกแต่งธีมร้าน (admin)
+  const [themeShop, setThemeShop] = useState(null);
+  const [themeForm, setThemeForm] = useState({});
+  const [themeMsg, setThemeMsg] = useState('');
+
   // state แก้ไขผู้ใช้
   const [editUser, setEditUser] = useState(null);
   const [editUserForm, setEditUserForm] = useState({});
@@ -243,6 +248,43 @@ export default function AdminDashboard() {
       setTimeout(() => setRescheduleBooking(null), 1200);
     } catch (err) {
       setRescheduleMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
+    }
+  };
+
+  const THEME_COLORS    = ['#c9a227','#e74c3c','#9b59b6','#3498db','#27ae60','#e67e22','#1abc9c','#e91e63'];
+  const THEME_BG_COLORS = ['#0a0a0a','#0a0a1a','#0a1a0a','#1a0a0a','#0d1b2a','#1a0a2a','#1a1a00','#0a1a1a'];
+
+  const handleOpenTheme = (shop) => {
+    setThemeShop(shop);
+    setThemeForm({
+      theme_primary:  shop.theme_primary  || '#c9a227',
+      theme_bg_color: shop.theme_bg_color || '#0a0a0a',
+      theme_bg_image: shop.theme_bg_image || '',
+      banner_url:     shop.banner_url     || '',
+      welcome_text:   shop.welcome_text   || '',
+      _bgFile: null, _bannerFile: null,
+    });
+    setThemeMsg('');
+  };
+
+  const handleSaveTheme = async (e) => {
+    e.preventDefault();
+    setThemeMsg('');
+    try {
+      const fd = new FormData();
+      fd.append('theme_primary',  themeForm.theme_primary);
+      fd.append('theme_bg_color', themeForm.theme_bg_color);
+      fd.append('welcome_text',   themeForm.welcome_text || '');
+      if (themeForm._bgFile)     fd.append('theme_bg_image_file', themeForm._bgFile);
+      else                       fd.append('theme_bg_image', themeForm.theme_bg_image || '');
+      if (themeForm._bannerFile) fd.append('banner_url_file', themeForm._bannerFile);
+      else                       fd.append('banner_url', themeForm.banner_url || '');
+      await api.put(`/api/shops/${themeShop.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setThemeMsg('✅ บันทึกธีมสำเร็จ!');
+      fetchAll();
+      setTimeout(() => setThemeShop(null), 1200);
+    } catch (err) {
+      setThemeMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
     }
   };
 
@@ -519,6 +561,10 @@ export default function AdminDashboard() {
                   <button onClick={() => handleOpenEditShop(shop)}
                     className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                     ✏️ แก้ไข
+                  </button>
+                  <button onClick={() => handleOpenTheme(shop)}
+                    className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
+                    🎨 ธีม
                   </button>
                   <button onClick={() => handleOpenSlotManager(shop)}
                     className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
@@ -816,6 +862,104 @@ export default function AdminDashboard() {
               onClick={() => setSlotShop(null)}>
               ปิด
             </button>
+          </div>
+        </div>
+      )}
+
+
+      {/* ===== Modal ตกแต่งธีมร้าน ===== */}
+      {themeShop && (
+        <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setThemeShop(null)}>
+          <div style={{ ...modalBoxStyle, maxWidth: '520px' }}>
+            <h2 style={{ marginBottom: '0.3rem', fontSize: '1.1rem' }}>🎨 ตกแต่งธีม — {themeShop.name}</h2>
+            <p style={{ color: '#a08050', fontSize: '0.82rem', marginBottom: '1.2rem' }}>ปรับแต่งสีและรูปแบบหน้าร้าน</p>
+            {themeMsg && <div className={`alert ${themeMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{themeMsg}</div>}
+            <form onSubmit={handleSaveTheme}>
+
+              <div className="form-group">
+                <label className="form-label">🎨 สีหลักของร้าน</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <input type="color" value={themeForm.theme_primary || '#c9a227'}
+                    onChange={(e) => setThemeForm(p => ({ ...p, theme_primary: e.target.value }))}
+                    style={{ width: '48px', height: '40px', padding: '2px', borderRadius: '6px', border: '1px solid #2a2a2a', background: '#1a1a1a', cursor: 'pointer' }} />
+                  <input type="text" className="form-input" value={themeForm.theme_primary || ''}
+                    onChange={(e) => setThemeForm(p => ({ ...p, theme_primary: e.target.value }))}
+                    placeholder="#c9a227" style={{ maxWidth: '120px' }} />
+                </div>
+                <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  {THEME_COLORS.map(c => (
+                    <button key={c} type="button" onClick={() => setThemeForm(p => ({ ...p, theme_primary: c }))}
+                      style={{ width: '28px', height: '28px', borderRadius: '50%', background: c, border: themeForm.theme_primary === c ? '3px solid #fff' : '2px solid transparent', cursor: 'pointer' }} />
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">🌑 สีพื้นหลัง</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <input type="color" value={themeForm.theme_bg_color || '#0a0a0a'}
+                    onChange={(e) => setThemeForm(p => ({ ...p, theme_bg_color: e.target.value }))}
+                    style={{ width: '48px', height: '40px', padding: '2px', borderRadius: '6px', border: '1px solid #2a2a2a', background: '#1a1a1a', cursor: 'pointer' }} />
+                  <input type="text" className="form-input" value={themeForm.theme_bg_color || ''}
+                    onChange={(e) => setThemeForm(p => ({ ...p, theme_bg_color: e.target.value }))}
+                    placeholder="#0a0a0a" style={{ maxWidth: '120px' }} />
+                </div>
+                <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  {THEME_BG_COLORS.map(c => (
+                    <button key={c} type="button" onClick={() => setThemeForm(p => ({ ...p, theme_bg_color: c }))}
+                      style={{ width: '28px', height: '28px', borderRadius: '50%', background: c, border: themeForm.theme_bg_color === c ? '3px solid #fff' : '2px solid #555', cursor: 'pointer' }} />
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">🖼 รูปพื้นหลัง <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
+                <input type="file" accept="image/*" className="form-input"
+                  onChange={(e) => setThemeForm(p => ({ ...p, _bgFile: e.target.files[0] }))} />
+                {themeForm.theme_bg_image && !themeForm._bgFile && (
+                  <div style={{ marginTop: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <img src={themeForm.theme_bg_image} alt="bg" style={{ width: '60px', height: '40px', objectFit: 'cover', borderRadius: '4px' }} />
+                    <button type="button" onClick={() => setThemeForm(p => ({ ...p, theme_bg_image: '' }))}
+                      style={{ background: 'none', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '0.8rem' }}>✕ ลบ</button>
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">🏷 รูป Banner <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
+                <input type="file" accept="image/*" className="form-input"
+                  onChange={(e) => setThemeForm(p => ({ ...p, _bannerFile: e.target.files[0] }))} />
+                {themeForm.banner_url && !themeForm._bannerFile && (
+                  <div style={{ marginTop: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <img src={themeForm.banner_url} alt="banner" style={{ width: '80px', height: '40px', objectFit: 'cover', borderRadius: '4px' }} />
+                    <button type="button" onClick={() => setThemeForm(p => ({ ...p, banner_url: '' }))}
+                      style={{ background: 'none', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: '0.8rem' }}>✕ ลบ</button>
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">💬 ข้อความต้อนรับ <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
+                <textarea className="form-input" rows="2"
+                  placeholder="เช่น ✨ ยินดีต้อนรับสู่ร้านดูดวง"
+                  value={themeForm.welcome_text || ''}
+                  onChange={(e) => setThemeForm(p => ({ ...p, welcome_text: e.target.value }))} />
+              </div>
+
+              <div style={{
+                background: themeForm.theme_bg_color, border: `2px solid ${themeForm.theme_primary}`,
+                borderRadius: '8px', padding: '0.8rem', marginBottom: '1rem',
+              }}>
+                <p style={{ color: themeForm.theme_primary, fontWeight: 'bold', fontSize: '0.82rem', marginBottom: '0.3rem' }}>ตัวอย่างธีม</p>
+                {themeForm.welcome_text && <p style={{ color: '#f0e6cc', fontSize: '0.8rem', marginBottom: '0.4rem' }}>{themeForm.welcome_text}</p>}
+                <button type="button" style={{ background: themeForm.theme_primary, color: '#000', border: 'none', borderRadius: '6px', padding: '0.3rem 0.8rem', fontWeight: '600', fontSize: '0.82rem' }}>🔮 จองเลย</button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.8rem' }}>
+                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>💾 บันทึกธีม</button>
+                <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }} onClick={() => setThemeShop(null)}>ยกเลิก</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
