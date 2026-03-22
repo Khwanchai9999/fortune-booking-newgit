@@ -157,10 +157,10 @@ const sendArrivalNotifications = async () => {
     WHERE
       b.arrival_notification_sent = false
       AND b.status = 'confirmed'
-      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
-          <= NOW() AT TIME ZONE 'Asia/Bangkok'
-      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
-          >= NOW() AT TIME ZONE 'Asia/Bangkok' - INTERVAL '2 minutes'
+      AND (ts.date::date + ts.start_time::time)
+          <= (NOW() AT TIME ZONE 'Asia/Bangkok')::timestamp
+      AND (ts.date::date + ts.start_time::time)
+          >= (NOW() AT TIME ZONE 'Asia/Bangkok')::timestamp - INTERVAL '2 minutes'
   `);
 
   for (const row of result.rows) {
