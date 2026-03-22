@@ -28,6 +28,8 @@ export default function LineCallback() {
       const msg =
         error === 'line_cancelled'
           ? 'ยกเลิกการเข้าสู่ระบบด้วย LINE'
+          : error === 'line_already_used'
+          ? 'บัญชี LINE นี้ถูกเชื่อมกับผู้ใช้อื่นแล้ว กรุณาใช้บัญชี LINE อื่น'
           : 'เข้าสู่ระบบด้วย LINE ไม่สำเร็จ กรุณาลองใหม่';
       setStatus(msg);
       setTimeout(() => navigate('/login'), 2500);
@@ -45,11 +47,16 @@ export default function LineCallback() {
 
     try {
       const user = JSON.parse(decodeURIComponent(userRaw));
+      const isLinked = searchParams.get('linked') === '1';
 
       // บันทึก token + user ลง AuthContext (และ localStorage)
       login(token, user);
 
-      setStatus(`ยินดีต้อนรับ ${user.name}! กำลังนำคุณไปยังหน้าหลัก...`);
+      if (isLinked) {
+        setStatus(`✅ เชื่อม LINE สำเร็จ! กำลังกลับสู่หน้า Dashboard...`);
+      } else {
+        setStatus(`ยินดีต้อนรับ ${user.name}! กำลังนำคุณไปยังหน้าหลัก...`);
+      }
 
       // redirect ตาม role (เหมือน email login)
       setTimeout(() => {

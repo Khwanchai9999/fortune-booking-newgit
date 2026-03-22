@@ -7,8 +7,10 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
+import { useAuth } from '../../context/AuthContext';
 
 export default function AdminDashboard() {
+  const { user, login } = useAuth();
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [shops, setShops] = useState([]);
@@ -288,6 +290,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleConnectLine = () => {
+    const token = localStorage.getItem('token');
+    window.location.href = `https://fortune-booking-backend.onrender.com/api/auth/line/link?_token=${token}`;
+  };
+
+  const handleDisconnectLine = async () => {
+    if (!confirm('ยืนยันยกเลิกการเชื่อม LINE? คุณจะไม่ได้รับแจ้งเตือนทาง LINE อีกต่อไป')) return;
+    try {
+      await api.put('/api/auth/line', { line_user_id: null });
+      const res = await api.get('/api/auth/me');
+      login(localStorage.getItem('token'), res.data.user);
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
   if (loading) return <div className="spinner" />;
 
   // ===== computed =====
@@ -330,6 +348,53 @@ export default function AdminDashboard() {
   return (
     <div className="container page">
       <h1 className="page-title">Admin Dashboard</h1>
+
+      {/* ── LINE Connect Banner ── */}
+      {user && !user.line_user_id && (
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          flexWrap: 'wrap', gap: '0.8rem',
+          background: '#0d1a00', border: '1px solid #06C755',
+          borderRadius: '8px', padding: '0.8rem 1rem', marginBottom: '1.5rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <span style={{ fontSize: '1.2rem' }}>💬</span>
+            <span style={{ color: '#f5d48e', fontSize: '0.9rem' }}>
+              เชื่อม LINE เพื่อรับแจ้งเตือน<strong>ทุกร้านในระบบ</strong> — การจองใหม่, สลิปรออนุมัติ, อนุมัติสลิป
+            </span>
+          </div>
+          <button
+            onClick={handleConnectLine}
+            style={{
+              padding: '0.4rem 1.1rem', fontSize: '0.85rem', fontWeight: '600',
+              background: '#06C755', color: '#fff', border: 'none',
+              borderRadius: '6px', cursor: 'pointer', whiteSpace: 'nowrap',
+            }}>
+            💬 เชื่อม LINE
+          </button>
+        </div>
+      )}
+      {user && user.line_user_id && (
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          flexWrap: 'wrap', gap: '0.8rem',
+          background: '#001a00', border: '1px solid #27ae60',
+          borderRadius: '8px', padding: '0.7rem 1rem', marginBottom: '1.5rem',
+        }}>
+          <span style={{ color: '#2ecc71', fontSize: '0.88rem' }}>
+            ✅ เชื่อมต่อ LINE แล้ว — คุณจะได้รับแจ้งเตือนทุกร้านในระบบทาง LINE
+          </span>
+          <button
+            onClick={handleDisconnectLine}
+            style={{
+              padding: '0.3rem 0.8rem', fontSize: '0.8rem',
+              background: 'none', color: '#e74c3c',
+              border: '1px solid #e74c3c', borderRadius: '6px', cursor: 'pointer',
+            }}>
+            ยกเลิกการเชื่อม
+          </button>
+        </div>
+      )}
 
       {/* ===== Stats Cards ===== */}
       {stats && (

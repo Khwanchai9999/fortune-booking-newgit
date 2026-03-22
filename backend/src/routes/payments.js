@@ -208,6 +208,12 @@ router.patch('/:id/approve',
       // ── แจ้งเตือน admin เมื่ออนุมัติสลิป ──
       const adminsApprove = await pool.query(`SELECT id, line_user_id FROM users WHERE role = 'admin'`);
       for (const admin of adminsApprove.rows) {
+        if (admin.line_user_id) {
+          sendLineMessage(
+            admin.line_user_id,
+            `✅ [ระบบ] อนุมัติสลิปแล้ว\n\nร้าน: ${p.shop_name}\nลูกค้า: ${p.customer_name || 'ลูกค้า'}\nวันที่: ${p.date} เวลา: ${String(p.start_time).slice(0,5)} น.`
+          );
+        }
         await pool.query('INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
           [admin.id, `✅ [ระบบ] อนุมัติสลิปของ "${p.customer_name || 'ลูกค้า'}" ร้าน "${p.shop_name}" แล้ว`]);
       }

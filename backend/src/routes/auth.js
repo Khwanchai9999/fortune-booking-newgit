@@ -299,6 +299,42 @@ router.post('/reset-password', async (req, res) => {
 // ===================================================
 // LINE LOGIN OAUTH
 // ===================================================
+
+// GET /api/auth/line/link  — เชื่อม LINE กับบัญชีที่ล็อกอินอยู่แล้ว (owner/admin)
+// รับ JWT token ผ่าน query param _token เพราะ browser redirect ไม่สามารถส่ง Authorization header ได้
+router.get('/line/link', async (req, res) => {
+  if (!LINE_LOGIN_CHANNEL_ID)
+    return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
+
+  // อ่าน token จาก query param
+  const token = req.query._token;
+  if (!token)
+    return res.status(401).json({ message: 'กรุณาล็อกอินก่อน' });
+
+  let userId;
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    userId = decoded.id;
+  } catch {
+    return res.status(401).json({ message: 'Token ไม่ถูกต้องหรือหมดอายุ' });
+  }
+
+  // ฝัง userId ลงใน state เพื่อส่งผ่าน OAuth flow
+  const statePayload = `link_${userId}_${Date.now()}`;
+
+  const lineAuthURL =
+    'https://access.line.me/oauth2/v2.1/authorize?' +
+    new URLSearchParams({
+      response_type: 'code',
+      client_id:     LINE_LOGIN_CHANNEL_ID,
+      redirect_uri:  LINE_CALLBACK_URL,
+      state:         statePayload,
+      scope:         'profile openid',
+    }).toString();
+
+  res.redirect(lineAuthURL);
+});
+
 router.get('/line/login', (req, res) => {
   if (!LINE_LOGIN_CHANNEL_ID)
     return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
@@ -357,7 +393,7 @@ router.get('/line/login', (req, res) => {
 });
 
 router.get('/line/callback', async (req, res) => {
-  const { code, error } = req.query;
+  const { code, error, state } = req.query;
   if (error || !code) {
     console.error('LINE callback error:', error);
     return res.redirect(`${FRONTEND_URL}/login?error=line_cancelled`);
@@ -382,6 +418,44 @@ router.get('/line/callback', async (req, res) => {
     });
     const { userId: lineUserId, displayName } = profileRes.data;
 
+    // ── กรณี: เชื่อม LINE กับบัญชีที่มีอยู่แล้ว (owner/admin) ──
+    // state มีรูปแบบ link_{userId}_{timestamp}
+    if (state && state.startsWith('link_')) {
+      const parts = state.split('_');
+      const targetUserId = parseInt(parts[1]);
+
+      if (!isNaN(targetUserId)) {
+        // ตรวจว่า lineUserId นี้ถูกใช้กับบัญชีอื่นหรือยัง
+        const alreadyUsed = await pool.query(
+          'SELECT id FROM users WHERE line_user_id = $1 AND id != $2',
+          [lineUserId, targetUserId]
+        );
+        if (alreadyUsed.rows.length > 0) {
+          return res.redirect(`${FRONTEND_URL}/line-callback?error=line_already_used`);
+        }
+
+        // อัปเดต line_user_id ให้กับบัญชีที่มีอยู่
+        await pool.query(
+          'UPDATE users SET line_user_id = $1 WHERE id = $2',
+          [lineUserId, targetUserId]
+        );
+
+        const updatedUser = await pool.query(
+          'SELECT id, email, name, role, line_user_id FROM users WHERE id = $1',
+          [targetUserId]
+        );
+        const user = updatedUser.rows[0];
+        console.log(`✅ LINE: เชื่อมบัญชีสำเร็จ → ${user.name} (${lineUserId})`);
+
+        const jwtToken = generateToken(user);
+        const userEncoded = encodeURIComponent(
+          JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
+        );
+        return res.redirect(`${FRONTEND_URL}/line-callback?token=${jwtToken}&user=${userEncoded}&linked=1`);
+      }
+    }
+
+    // ── กรณีปกติ: LINE Login (customer) ──
     let user;
     const found = await pool.query('SELECT * FROM users WHERE line_user_id = $1', [lineUserId]);
 
