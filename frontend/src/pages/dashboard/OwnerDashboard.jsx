@@ -7,6 +7,23 @@ import api from '../../api/axios';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
 
+// ── helper: แปลงวันที่เป็นภาษาไทย ──
+const formatDateTH = (dateVal) => {
+  // รองรับทั้ง "2026-03-23" และ "2026-03-23T00:00:00.000Z"
+  const str = typeof dateVal === 'string' ? dateVal : String(dateVal);
+  const dateStr = str.slice(0, 10); // ตัดเอาแค่ YYYY-MM-DD
+  const [y, m, d] = dateStr.split('-').map(Number);
+  // ปี พ.ศ. = ค.ศ. + 543
+  const thaiYear = y + 543;
+  const months = ['', 'มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
+                  'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  const days = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+  const dayName = days[new Date(y, m - 1, d).getDay()];
+  return `${dayName}ที่ ${d} ${months[m]} ${thaiYear}`;
+};
+
+
+
 export default function OwnerDashboard() {
   const { user, login } = useAuth();
   const [shop, setShop] = useState(null);
@@ -549,7 +566,7 @@ export default function OwnerDashboard() {
                         <div>
                           <p style={{ fontWeight: '600' }}>👤 {b.customer_name}</p>
                           <p style={{ color: '#a08050', fontSize: '0.85rem' }}>{b.customer_phone}</p>
-                          <p style={{ marginTop: '0.5rem' }}>📅 {b.date} | 🕐 {b.start_time?.slice(0,5)}</p>
+                          <p style={{ marginTop: '0.5rem' }}>📅 {formatDateTH(b.date)} | 🕐 {b.start_time?.slice(0,5)} น.</p>
                           {b.note && <p style={{ color: '#a08050', fontSize: '0.85rem', marginTop: '0.3rem' }}>📝 {b.note}</p>}
                           <p style={{ fontSize: '0.82rem', marginTop: '0.3rem', color: b.payment_status === 'reviewing' ? '#f39c12' : b.payment_status === 'paid' ? '#27ae60' : '#a08050' }}>
                             💳 {b.payment_status === 'reviewing' ? '⏳ รออนุมัติสลิป' : b.payment_status === 'paid' ? '✅ ชำระแล้ว' : b.payment_status === 'pending' ? 'ยังไม่ชำระ' : b.payment_status}
@@ -746,17 +763,31 @@ export default function OwnerDashboard() {
                   </div>
                   <div className="form-group">
                     <label className="form-label">⏰ แจ้งเตือนล่วงหน้า</label>
-                    <select className="form-input"
-                      value={slotForm.reminder_minutes}
-                      onChange={(e) => setSlotForm(p => ({ ...p, reminder_minutes: e.target.value }))}>
-                      <option value="30">30 นาทีก่อน</option>
-                      <option value="60">1 ชั่วโมงก่อน</option>
-                      <option value="120">2 ชั่วโมงก่อน</option>
-                      <option value="180">3 ชั่วโมงก่อน</option>
-                      <option value="360">6 ชั่วโมงก่อน</option>
-                      <option value="720">12 ชั่วโมงก่อน</option>
-                      <option value="1440">1 วันก่อน</option>
-                    </select>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem' }}>
+                      {[10, 30, 60, 120, 360, 1440].map(m => (
+                        <button key={m} type="button"
+                          onClick={() => setSlotForm(p => ({ ...p, reminder_minutes: String(m) }))}
+                          className="btn"
+                          style={{
+                            padding: '0.3rem 0.6rem', fontSize: '0.8rem',
+                            background: slotForm.reminder_minutes === String(m) ? '#c9a227' : '#1a1a1a',
+                            color: slotForm.reminder_minutes === String(m) ? '#000' : '#f0e6cc',
+                            border: `1px solid ${slotForm.reminder_minutes === String(m) ? '#c9a227' : '#2a2a2a'}`,
+                          }}>
+                          {m < 60 ? `${m} นาที` : m < 1440 ? `${m/60} ชม.` : '1 วัน'}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <input type="number" className="form-input" min="1" max="1440"
+                        value={slotForm.reminder_minutes}
+                        onChange={(e) => {
+                          const v = parseInt(e.target.value);
+                          if (!isNaN(v) && v >= 1) setSlotForm(p => ({ ...p, reminder_minutes: String(v) }));
+                        }}
+                        style={{ maxWidth: '90px' }} />
+                      <span style={{ color: '#a08050', fontSize: '0.85rem' }}>นาทีก่อนถึงเวลา</span>
+                    </div>
                   </div>
                   <button type="submit" className="btn btn-gold" style={{ width: '100%' }}>เพิ่ม</button>
                 </form>
@@ -774,7 +805,7 @@ export default function OwnerDashboard() {
                         padding: '0.5rem 0.8rem', background: '#111', borderRadius: '6px',
                       }}>
                         <span style={{ fontSize: '0.9rem' }}>
-                          {slot.date} | {slot.start_time?.slice(0,5)}-{slot.end_time?.slice(0,5)}
+                          {formatDateTH(slot.date)} | {slot.start_time?.slice(0,5)}-{slot.end_time?.slice(0,5)} น.
                         </span>
                         <button
                           onClick={async () => { await api.delete(`/api/slots/${slot.id}`); fetchSlots(); }}

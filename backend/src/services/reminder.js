@@ -5,7 +5,7 @@
 
 const cron = require('node-cron');
 const pool = require('../db');
-const { sendLineMessage, messages } = require('./line');
+const { sendLineMessage, messages, formatDate, formatTime } = require('./line');
 
 const minutesToLabel = (mins) => {
   const h = Math.floor(mins / 60);
@@ -20,6 +20,7 @@ const startReminderJob = () => {
     try {
       await sendCustomerReminders();
       await sendOwnerReminders();
+      await sendArrivalNotifications();
     } catch (err) {
       console.error('❌ Reminder job error:', err.message);
     }
@@ -28,8 +29,7 @@ const startReminderJob = () => {
 };
 
 // ===================================================
-// แจ้งเตือนลูกค้า
-// ใช้ TIMESTAMP WITH TIME ZONE เพื่อความแม่นยำ
+// แจ้งเตือนลูกค้า (ก่อนถึงเวลา)
 // ===================================================
 const sendCustomerReminders = async () => {
   const result = await pool.query(`
@@ -80,7 +80,7 @@ const sendCustomerReminders = async () => {
 };
 
 // ===================================================
-// แจ้งเตือนร้านค้า
+// แจ้งเตือนร้านค้า (ก่อนถึงเวลา)
 // ===================================================
 const sendOwnerReminders = async () => {
   const result = await pool.query(`
@@ -102,7 +102,7 @@ const sendOwnerReminders = async () => {
     WHERE
       b.owner_reminder_sent = false
       AND b.status = 'confirmed'
-      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok' > NOW()
+      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok' > Now()
       AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
           <= NOW() + (s.owner_reminder_minutes || ' minutes')::INTERVAL
   `);
@@ -129,6 +129,72 @@ const sendOwnerReminders = async () => {
     );
 
     console.log(`✅ [Owner Reminder] ${row.owner_name} ← ${row.customer_name}`);
+  }
+};
+
+// ===================================================
+// แจ้งเตือนตอนถึงเวลานัดจริงๆ — ส่งข้อมูลติดต่อร้านให้ลูกค้า
+// trigger: เมื่อเวลาปัจจุบัน >= เวลานัด (ภายใน window 1 นาที)
+// ===================================================
+const sendArrivalNotifications = async () => {
+  const result = await pool.query(`
+    SELECT
+      b.id          AS booking_id,
+      b.customer_id,
+      ts.date,
+      ts.start_time,
+      u.name        AS customer_name,
+      u.line_user_id,
+      s.name        AS shop_name,
+      s.line_contact_url,
+      s.line_id,
+      s.contact_phone,
+      s.contact_note
+    FROM bookings b
+    JOIN time_slots ts ON b.slot_id = ts.id
+    JOIN users u       ON b.customer_id = u.id
+    JOIN shops s       ON b.shop_id = s.id
+    WHERE
+      b.arrival_notification_sent = false
+      AND b.status = 'confirmed'
+      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
+          <= NOW() AT TIME ZONE 'Asia/Bangkok'
+      AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
+          >= NOW() AT TIME ZONE 'Asia/Bangkok' - INTERVAL '2 minutes'
+  `);
+
+  for (const row of result.rows) {
+    // สร้างข้อความพร้อมข้อมูลติดต่อร้าน
+    let contactInfo = '';
+    if (row.line_contact_url) contactInfo += `\n💬 LINE ร้าน: ${row.line_contact_url}`;
+    if (row.line_id)          contactInfo += `\n🪪 LINE ID: ${row.line_id}`;
+    if (row.contact_phone)    contactInfo += `\n📞 โทร: ${row.contact_phone}`;
+    if (row.contact_note)     contactInfo += `\n📌 ${row.contact_note}`;
+
+    const arrivalMsg =
+      `🔮 ถึงเวลานัดแล้ว!\n\n` +
+      `ร้าน: ${row.shop_name}\n` +
+      `วันที่: ${formatDate(row.date)}\n` +
+      `เวลา: ${formatTime(row.start_time)} น.\n` +
+      `\n── ช่องทางติดต่อร้าน ──${contactInfo}\n\n` +
+      `พบกันตามนัดหมายเลยครับ/ค่ะ 🙏`;
+
+    if (row.line_user_id) {
+      await sendLineMessage(row.line_user_id, arrivalMsg);
+    }
+
+    await pool.query(
+      'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+      [row.customer_id,
+       `🔮 ถึงเวลานัดที่ร้าน "${row.shop_name}" แล้ว! เวลา ${String(row.start_time).slice(0,5)} น.`]
+    );
+
+    await pool.query(
+      'UPDATE bookings SET arrival_notification_sent = true WHERE id = $1',
+      [row.booking_id]
+    );
+
+    console.log(`✅ [Arrival] ${row.customer_name} → ${row.shop_name}`);
   }
 };
 

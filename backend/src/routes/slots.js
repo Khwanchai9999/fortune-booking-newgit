@@ -1,8 +1,5 @@
 // ===================================================
 // routes/slots.js
-// จัดการ API เกี่ยวกับช่วงเวลาการจอง (Time Slots)
-// - เจ้าของร้านสร้าง/ลบเวลาได้
-// - ลูกค้าดูเวลาที่ว่างได้
 // ===================================================
 
 const router = require('express').Router();
@@ -13,7 +10,6 @@ const roleMiddleware = require('../middleware/role');
 
 // ===================================================
 // GET /api/slots/:shopId - ดูเวลาที่ว่างของร้าน
-// รับ query param: ?date=2024-12-25
 // ===================================================
 router.get('/:shopId', async (req, res) => {
   try {
@@ -51,7 +47,6 @@ router.get('/:shopId', async (req, res) => {
 
 // ===================================================
 // POST /api/slots - สร้างช่วงเวลาใหม่ (เฉพาะ owner)
-// เพิ่ม reminder_minutes: แจ้งเตือนก่อนกี่นาที
 // ===================================================
 router.post('/', authMiddleware, roleMiddleware('owner', 'admin'), async (req, res) => {
   try {
@@ -61,11 +56,17 @@ router.post('/', authMiddleware, roleMiddleware('owner', 'admin'), async (req, r
       return res.status(400).json({ message: 'กรุณากรอกข้อมูลให้ครบ' });
     }
 
-    // ตรวจสอบว่าวันที่และเวลาไม่ผ่านไปแล้ว (เทียบกับเวลาไทย)
-    const nowBKK = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
-    const todayStr = nowBKK.toISOString().split('T')[0];
-    const slotDateTime = new Date(`${date}T${start_time}:00+07:00`);
-    if (slotDateTime <= nowBKK) {
+    // ✅ แก้ timezone: เปรียบเทียบโดยใช้เวลาไทย (UTC+7) ตรงๆ
+    const nowBKK = new Date(
+      new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' })
+    );
+    // สร้าง Date object จาก date+time โดยไม่ผ่าน timezone conversion
+    // เพราะ date และ start_time มาจาก input ของผู้ใช้ที่อยู่ในเขตเวลาไทยอยู่แล้ว
+    const [year, month, day] = date.split('-').map(Number);
+    const [hour, minute] = start_time.split(':').map(Number);
+    const slotDateTimeBKK = new Date(year, month - 1, day, hour, minute, 0);
+
+    if (slotDateTimeBKK <= nowBKK) {
       return res.status(400).json({ message: 'ไม่สามารถเพิ่มช่วงเวลาที่ผ่านไปแล้วได้' });
     }
 
@@ -75,13 +76,11 @@ router.post('/', authMiddleware, roleMiddleware('owner', 'admin'), async (req, r
         'SELECT owner_id FROM shops WHERE id = $1',
         [shop_id]
       );
-
       if (!shopCheck.rows[0] || shopCheck.rows[0].owner_id !== req.user.id) {
         return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการร้านนี้' });
       }
     }
 
-    // reminder_minutes: ถ้าไม่ระบุ default = 60 นาที (1 ชั่วโมง)
     const reminderMins = reminder_minutes ? parseInt(reminder_minutes) : 60;
 
     const result = await pool.query(
