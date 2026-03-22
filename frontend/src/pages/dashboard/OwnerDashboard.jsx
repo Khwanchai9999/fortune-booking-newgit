@@ -5,8 +5,10 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
+import { useAuth } from '../../context/AuthContext';
 
 export default function OwnerDashboard() {
+  const { user, login } = useAuth();
   const [shop, setShop] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -176,10 +178,8 @@ export default function OwnerDashboard() {
       fd.append('theme_primary',  themeForm.theme_primary);
       fd.append('theme_bg_color', themeForm.theme_bg_color);
       fd.append('welcome_text',   themeForm.welcome_text || '');
-      // รูปพื้นหลัง
       if (themeForm._bgFile)      fd.append('theme_bg_image_file', themeForm._bgFile);
       else                        fd.append('theme_bg_image', themeForm.theme_bg_image || '');
-      // Banner
       if (themeForm._bannerFile)  fd.append('banner_url_file', themeForm._bannerFile);
       else                        fd.append('banner_url', themeForm.banner_url || '');
 
@@ -195,6 +195,23 @@ export default function OwnerDashboard() {
     }
   };
 
+  // ── LINE Connect ──
+  const handleConnectLine = () => {
+    const token = localStorage.getItem('token');
+    window.location.href = `https://fortune-booking-backend.onrender.com/api/auth/line/link?_token=${token}`;
+  };
+
+  const handleDisconnectLine = async () => {
+    if (!confirm('ยืนยันยกเลิกการเชื่อม LINE? คุณจะไม่ได้รับแจ้งเตือนทาง LINE อีกต่อไป')) return;
+    try {
+      await api.put('/api/auth/line', { line_user_id: null });
+      const res = await api.get('/api/auth/me');
+      login(localStorage.getItem('token'), res.data.user);
+    } catch (err) {
+      alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
   if (loading) return <div className="spinner" />;
 
   const shopFields = [
@@ -205,25 +222,63 @@ export default function OwnerDashboard() {
     { name: 'bank_account_name', label: 'ชื่อบัญชี',  placeholder: 'เช่น นาย สมชาย ใจดี' },
   ];
 
-  // ── style กล่องกึ่งกลาง ──
-  const centerForm = {
-    display: 'flex',
-    justifyContent: 'center',
-  };
-  const formCard = {
-    maxWidth: '520px',
-    width: '100%',
-  };
-
+  const centerForm = { display: 'flex', justifyContent: 'center' };
+  const formCard = { maxWidth: '520px', width: '100%' };
   const req = <span style={{ color: '#e74c3c' }}>*</span>;
 
   return (
     <div className="container page">
 
-      {/* ── Title กึ่งกลาง ── */}
       <h1 className="page-title" style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         จัดการร้านดูดวง
       </h1>
+
+      {/* ── LINE Connect Banner ── */}
+      {user && !user.line_user_id && (
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          flexWrap: 'wrap', gap: '0.8rem',
+          background: '#0d1a00', border: '1px solid #06C755',
+          borderRadius: '8px', padding: '0.8rem 1rem', marginBottom: '1.5rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <span style={{ fontSize: '1.2rem' }}>💬</span>
+            <span style={{ color: '#f5d48e', fontSize: '0.9rem' }}>
+              เชื่อม LINE เพื่อรับแจ้งเตือนเมื่อมี<strong>การจองใหม่</strong>และ<strong>สลิปรออนุมัติ</strong>
+            </span>
+          </div>
+          <button
+            onClick={handleConnectLine}
+            style={{
+              padding: '0.4rem 1.1rem', fontSize: '0.85rem', fontWeight: '600',
+              background: '#06C755', color: '#fff', border: 'none',
+              borderRadius: '6px', cursor: 'pointer', whiteSpace: 'nowrap',
+            }}>
+            💬 เชื่อม LINE
+          </button>
+        </div>
+      )}
+      {user && user.line_user_id && (
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          flexWrap: 'wrap', gap: '0.8rem',
+          background: '#001a00', border: '1px solid #27ae60',
+          borderRadius: '8px', padding: '0.7rem 1rem', marginBottom: '1.5rem',
+        }}>
+          <span style={{ color: '#2ecc71', fontSize: '0.88rem' }}>
+            ✅ เชื่อมต่อ LINE แล้ว — คุณจะได้รับแจ้งเตือนทาง LINE เมื่อมีการจองและสลิป
+          </span>
+          <button
+            onClick={handleDisconnectLine}
+            style={{
+              padding: '0.3rem 0.8rem', fontSize: '0.8rem',
+              background: 'none', color: '#e74c3c',
+              border: '1px solid #e74c3c', borderRadius: '6px', cursor: 'pointer',
+            }}>
+            ยกเลิกการเชื่อม
+          </button>
+        </div>
+      )}
 
       {/* ===== ยังไม่มีร้าน: ฟอร์มสร้างร้าน ===== */}
       {!shop ? (
@@ -277,7 +332,6 @@ export default function OwnerDashboard() {
                   required />
               </div>
 
-              {/* ช่องทางติดต่อ */}
               <div style={{ borderTop: '1px solid #2a2a2a', marginTop: '1rem', paddingTop: '1rem' }}>
                 <p style={{ color: '#c9a227', fontSize: '0.85rem', marginBottom: '1rem' }}>
                   💬 ช่องทางติดต่อร้าน {req}
@@ -368,7 +422,6 @@ export default function OwnerDashboard() {
                   onChange={(e) => setEditImage(e.target.files[0])} />
               </div>
 
-              {/* ช่องทางติดต่อ */}
               <div style={{ borderTop: '1px solid #2a2a2a', marginTop: '1rem', paddingTop: '1rem' }}>
                 <p style={{ color: '#c9a227', fontSize: '0.85rem', marginBottom: '1rem' }}>
                   💬 ช่องทางติดต่อร้าน {req}
@@ -396,7 +449,6 @@ export default function OwnerDashboard() {
                     required />
                 </div>
 
-                {/* แจ้งเตือนร้านค้าล่วงหน้า */}
                 <div className="form-group">
                   <label className="form-label">
                     🔔 แจ้งเตือนร้านล่วงหน้า
@@ -555,7 +607,6 @@ export default function OwnerDashboard() {
                 {themeMsg && <div className={`alert ${themeMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>{themeMsg}</div>}
                 <form onSubmit={handleSaveTheme}>
 
-                  {/* สีธีมหลัก */}
                   <div className="form-group">
                     <label className="form-label">🎨 สีหลักของร้าน</label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -567,7 +618,6 @@ export default function OwnerDashboard() {
                         placeholder="#c9a227" style={{ maxWidth: '120px' }} />
                       <span style={{ color: '#a08050', fontSize: '0.82rem' }}>ใช้กับปุ่ม, เส้นขอบ, ไฮไลต์</span>
                     </div>
-                    {/* Preset colors */}
                     <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
                       {['#c9a227','#e74c3c','#9b59b6','#3498db','#27ae60','#e67e22','#1abc9c','#e91e63'].map(c => (
                         <button key={c} type="button"
@@ -577,7 +627,6 @@ export default function OwnerDashboard() {
                     </div>
                   </div>
 
-                  {/* สีพื้นหลัง */}
                   <div className="form-group">
                     <label className="form-label">🌑 สีพื้นหลังร้าน</label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -597,7 +646,6 @@ export default function OwnerDashboard() {
                     </div>
                   </div>
 
-                  {/* ภาพพื้นหลัง */}
                   <div className="form-group">
                     <label className="form-label">🖼 รูปพื้นหลังร้าน <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
                     <input type="file" accept="image/*" className="form-input"
@@ -613,7 +661,6 @@ export default function OwnerDashboard() {
                     <span style={{ color: '#a08050', fontSize: '0.78rem' }}>ถ้าไม่อัพโหลดจะใช้สีพื้นหลังแทน</span>
                   </div>
 
-                  {/* Banner */}
                   <div className="form-group">
                     <label className="form-label">🏷 รูป Banner <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
                     <input type="file" accept="image/*" className="form-input"
@@ -629,7 +676,6 @@ export default function OwnerDashboard() {
                     <span style={{ color: '#a08050', fontSize: '0.78rem' }}>แสดงเป็น Banner แถบด้านบนหน้าร้าน</span>
                   </div>
 
-                  {/* Welcome text */}
                   <div className="form-group">
                     <label className="form-label">💬 ข้อความต้อนรับ <span style={{ color: '#666', fontWeight: 400 }}>(ไม่บังคับ)</span></label>
                     <textarea className="form-input" rows="2"
@@ -638,7 +684,6 @@ export default function OwnerDashboard() {
                       onChange={(e) => setThemeForm(p => ({ ...p, welcome_text: e.target.value }))} />
                   </div>
 
-                  {/* Preview */}
                   <div style={{
                     background: themeForm.theme_bg_color,
                     backgroundImage: themeForm.theme_bg_image ? `url(${themeForm.theme_bg_image})` : undefined,
