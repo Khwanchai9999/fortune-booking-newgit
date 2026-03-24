@@ -25,6 +25,17 @@ export default function AdminDashboard() {
   const [editShopImage, setEditShopImage] = useState(null);
   const [shopMsg, setShopMsg] = useState('');
 
+  // state สร้างร้านใหม่
+  const [createShopOpen, setCreateShopOpen] = useState(false);
+  const [createShopForm, setCreateShopForm] = useState({
+    name: '', description: '', category: '', price: '',
+    bank_name: '', bank_account: '', bank_account_name: '',
+    line_contact_url: '', line_id: '', contact_phone: '', contact_note: '',
+    owner_reminder_minutes: '30',
+  });
+  const [createShopImage, setCreateShopImage] = useState(null);
+  const [createShopMsg, setCreateShopMsg] = useState('');
+
   // state ตกแต่งธีมร้าน (admin)
   const [themeShop, setThemeShop] = useState(null);
   const [themeForm, setThemeForm] = useState({});
@@ -120,6 +131,34 @@ export default function AdminDashboard() {
       fetchAll();
     } catch (err) {
       alert(err.response?.data?.message || 'เกิดข้อผิดพลาด');
+    }
+  };
+
+  const handleCreateShop = async (e) => {
+    e.preventDefault();
+    setCreateShopMsg('');
+    const formData = new FormData();
+    Object.entries(createShopForm).forEach(([k, v]) => formData.append(k, v));
+    if (createShopImage) formData.append('image', createShopImage);
+    try {
+      await api.post('/api/shops', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setCreateShopMsg('✅ สร้างร้านสำเร็จ!');
+      fetchAll();
+      setTimeout(() => {
+        setCreateShopOpen(false);
+        setCreateShopForm({
+          name: '', description: '', category: '', price: '',
+          bank_name: '', bank_account: '', bank_account_name: '',
+          line_contact_url: '', line_id: '', contact_phone: '', contact_note: '',
+          owner_reminder_minutes: '30',
+        });
+        setCreateShopImage(null);
+        setCreateShopMsg('');
+      }, 1200);
+    } catch (err) {
+      setCreateShopMsg('❌ ' + (err.response?.data?.message || 'เกิดข้อผิดพลาด'));
     }
   };
 
@@ -604,6 +643,14 @@ export default function AdminDashboard() {
       {/* ===== Tab: ร้านค้า ===== */}
       {tab === 'shops' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              onClick={() => { setCreateShopOpen(true); setCreateShopMsg(''); }}
+              className="btn btn-gold"
+              style={{ padding: '0.5rem 1.2rem', fontSize: '0.9rem' }}>
+              ➕ สร้างร้านค้าใหม่
+            </button>
+          </div>
           {shops.map(shop => (
             <div key={shop.id} className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
@@ -1023,6 +1070,108 @@ export default function AdminDashboard() {
               <div style={{ display: 'flex', gap: '0.8rem' }}>
                 <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>💾 บันทึกธีม</button>
                 <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }} onClick={() => setThemeShop(null)}>ยกเลิก</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Modal สร้างร้านค้าใหม่ ===== */}
+      {createShopOpen && (
+        <div style={modalStyle} onClick={(e) => e.target === e.currentTarget && setCreateShopOpen(false)}>
+          <div style={{ ...modalBoxStyle, maxWidth: '580px' }}>
+            <h2 style={{ marginBottom: '0.3rem', fontSize: '1.2rem' }}>➕ สร้างร้านค้าใหม่</h2>
+            <p style={{ color: '#a08050', fontSize: '0.82rem', marginBottom: '1.2rem' }}>กรอกข้อมูลร้านค้าให้ครบถ้วน</p>
+            {createShopMsg && (
+              <div className={`alert ${createShopMsg.startsWith('✅') ? 'alert-success' : 'alert-error'}`}>
+                {createShopMsg}
+              </div>
+            )}
+            <form onSubmit={handleCreateShop}>
+              {/* ข้อมูลพื้นฐาน */}
+              <p style={{ color: '#c9a227', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.6rem' }}>📋 ข้อมูลร้าน</p>
+              {[
+                { name: 'name',        label: 'ชื่อร้าน *',         required: true },
+                { name: 'price',       label: 'ราคา (บาท)',          type: 'number' },
+                { name: 'bank_name',   label: 'ธนาคาร' },
+                { name: 'bank_account',      label: 'เลขบัญชี' },
+                { name: 'bank_account_name', label: 'ชื่อบัญชี' },
+              ].map(field => (
+                <div key={field.name} className="form-group">
+                  <label className="form-label">{field.label}</label>
+                  <input type={field.type || 'text'} className="form-input"
+                    required={field.required}
+                    value={createShopForm[field.name] || ''}
+                    onChange={(e) => setCreateShopForm(p => ({ ...p, [field.name]: e.target.value }))} />
+                </div>
+              ))}
+              <div className="form-group">
+                <label className="form-label">ประเภทร้าน</label>
+                <select className="form-input"
+                  value={createShopForm.category || ''}
+                  onChange={(e) => setCreateShopForm(p => ({ ...p, category: e.target.value }))}>
+                  <option value="">— เลือกประเภท —</option>
+                  {SHOP_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">คำอธิบายร้าน</label>
+                <textarea className="form-input" rows="3"
+                  value={createShopForm.description || ''}
+                  onChange={(e) => setCreateShopForm(p => ({ ...p, description: e.target.value }))} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">รูปหน้าปกร้าน</label>
+                <input type="file" accept="image/*" className="form-input"
+                  onChange={(e) => setCreateShopImage(e.target.files[0])} />
+              </div>
+
+              {/* ข้อมูลติดต่อ */}
+              <p style={{ color: '#c9a227', fontSize: '0.85rem', fontWeight: '600', margin: '1rem 0 0.6rem' }}>📞 ข้อมูลติดต่อ</p>
+              {[
+                { name: 'line_contact_url', label: 'ลิงก์ LINE ร้าน * (https://...)', required: true, placeholder: 'https://line.me/...' },
+                { name: 'line_id',          label: 'LINE ID ร้าน *',                 required: true, placeholder: '@yourshop' },
+                { name: 'contact_phone',    label: 'เบอร์โทรร้าน *',                required: true, placeholder: '08x-xxx-xxxx' },
+              ].map(field => (
+                <div key={field.name} className="form-group">
+                  <label className="form-label">{field.label}</label>
+                  <input type="text" className="form-input"
+                    required={field.required}
+                    placeholder={field.placeholder || ''}
+                    value={createShopForm[field.name] || ''}
+                    onChange={(e) => setCreateShopForm(p => ({ ...p, [field.name]: e.target.value }))} />
+                </div>
+              ))}
+              <div className="form-group">
+                <label className="form-label">คำแนะนำการติดต่อ *</label>
+                <textarea className="form-input" rows="2" required
+                  placeholder="เช่น ติดต่อผ่าน LINE หรือโทรในเวลาทำการ 9:00-18:00"
+                  value={createShopForm.contact_note || ''}
+                  onChange={(e) => setCreateShopForm(p => ({ ...p, contact_note: e.target.value }))} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">แจ้งเตือนเจ้าของร้านล่วงหน้า</label>
+                <select className="form-input"
+                  value={createShopForm.owner_reminder_minutes}
+                  onChange={(e) => setCreateShopForm(p => ({ ...p, owner_reminder_minutes: e.target.value }))}>
+                  <option value="30">30 นาทีก่อน</option>
+                  <option value="60">1 ชั่วโมงก่อน</option>
+                  <option value="120">2 ชั่วโมงก่อน</option>
+                  <option value="180">3 ชั่วโมงก่อน</option>
+                  <option value="1440">1 วันก่อน</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.8rem', marginTop: '0.5rem' }}>
+                <button type="submit" className="btn btn-gold" style={{ flex: 1, padding: '0.8rem' }}>
+                  ➕ สร้างร้านค้า
+                </button>
+                <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '0.8rem' }}
+                  onClick={() => setCreateShopOpen(false)}>
+                  ยกเลิก
+                </button>
               </div>
             </form>
           </div>

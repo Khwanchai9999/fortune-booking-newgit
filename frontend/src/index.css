@@ -34,9 +34,10 @@ body {
 
 /* ===== Typography ===== */
 h1, h2, h3 {
-  font-family: 'Cinzel', serif;
+  font-family: 'Sarabun', sans-serif;
   color: var(--gold);
-  letter-spacing: 0.05em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 /* ===== Scrollbar ===== */
