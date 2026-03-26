@@ -8,7 +8,7 @@ const router = require('express').Router();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
-const { sendLineMessage, messages } = require('../services/line');
+const { sendLineMessage, messages, formatDate, formatTime } = require('../services/line');
 
 
 // ===================================================
@@ -74,7 +74,6 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
       [shop_id]
     );
     const shop = shopResult.rows[0];
-    // ← ลบ const slot ซ้ำออก ใช้ตัวแปร slot ที่ประกาศด้านบนแล้ว
 
     const priceResult = await client.query('SELECT price FROM shops WHERE id = $1', [shop_id]);
     const price = priceResult.rows[0]?.price || 0;
@@ -229,7 +228,8 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
     const bookingResult = await pool.query(
       `SELECT b.*, s.owner_id, s.name as shop_name,
               ts.date, ts.start_time, ts.end_time,
-              u.line_user_id as customer_line_id
+              u.line_user_id as customer_line_id,
+              u.name as customer_name
        FROM bookings b
        JOIN shops s ON b.shop_id = s.id
        JOIN time_slots ts ON b.slot_id = ts.id
@@ -265,10 +265,52 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
         [booking.slot_id]
       );
 
+      // ── แจ้งลูกค้า ──
       sendLineMessage(
         booking.customer_line_id,
         messages.bookingCanceled(booking.shop_name, booking.date, booking.start_time)
       );
+
+      // ── แจ้งเจ้าของร้าน ──
+      const ownerResult = await pool.query(
+        'SELECT line_user_id FROM users WHERE id = $1', [booking.owner_id]
+      );
+      const ownerLineId = ownerResult.rows[0]?.line_user_id;
+      if (ownerLineId) {
+        sendLineMessage(
+          ownerLineId,
+          `❌ มีการยกเลิกการจอง!\n\n` +
+          `ร้าน: ${booking.shop_name}\n` +
+          `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
+          `วันที่: ${formatDate(booking.date)}\n` +
+          `เวลา: ${formatTime(booking.start_time)} น.`
+        );
+      }
+      await pool.query(
+        'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+        [booking.owner_id, `❌ ลูกค้า "${booking.customer_name || 'ลูกค้า'}" ยกเลิกการจอง วันที่ ${formatDate(booking.date)} เวลา ${formatTime(booking.start_time)} น.`]
+      );
+
+      // ── แจ้ง admin ทุกคน ──
+      const admins = await pool.query(
+        `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+      );
+      for (const admin of admins.rows) {
+        if (admin.line_user_id) {
+          sendLineMessage(
+            admin.line_user_id,
+            `❌ [ระบบ] มีการยกเลิกการจอง\n\n` +
+            `ร้าน: ${booking.shop_name}\n` +
+            `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
+            `วันที่: ${formatDate(booking.date)}\n` +
+            `เวลา: ${formatTime(booking.start_time)} น.`
+          );
+        }
+        await pool.query(
+          'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+          [admin.id, `❌ [ระบบ] ยกเลิกการจอง ร้าน "${booking.shop_name}" ลูกค้า "${booking.customer_name || 'ลูกค้า'}"`]
+        );
+      }
     }
 
     res.json({ message: `เปลี่ยนสถานะเป็น "${status}" สำเร็จ` });
@@ -298,7 +340,8 @@ router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
 
     const bookingResult = await client.query(
       `SELECT b.*, s.name as shop_name, s.owner_id,
-              u.line_user_id as customer_line_id
+              u.line_user_id as customer_line_id,
+              u.name as customer_name
        FROM bookings b
        JOIN shops s ON b.shop_id = s.id
        JOIN users u ON b.customer_id = u.id
@@ -375,13 +418,55 @@ router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
 
     await client.query('COMMIT');
 
+    // ── แจ้งลูกค้า ──
     sendLineMessage(
       booking.customer_line_id,
       `📅 เลื่อนนัดสำเร็จ!\n\n` +
       `🏪 ร้าน: ${booking.shop_name}\n` +
-      `📅 วันใหม่: ${newSlot.date}\n` +
-      `🕐 เวลาใหม่: ${newSlot.start_time} - ${newSlot.end_time}`
+      `📅 วันใหม่: ${formatDate(newSlot.date)}\n` +
+      `🕐 เวลาใหม่: ${formatTime(newSlot.start_time)} - ${formatTime(newSlot.end_time)} น.`
     );
+
+    // ── แจ้งเจ้าของร้าน ──
+    const ownerResult = await pool.query(
+      'SELECT line_user_id FROM users WHERE id = $1', [booking.owner_id]
+    );
+    const ownerLineId = ownerResult.rows[0]?.line_user_id;
+    if (ownerLineId) {
+      sendLineMessage(
+        ownerLineId,
+        `📅 มีการเลื่อนนัด!\n\n` +
+        `ร้าน: ${booking.shop_name}\n` +
+        `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
+        `📅 วันใหม่: ${formatDate(newSlot.date)}\n` +
+        `🕐 เวลาใหม่: ${formatTime(newSlot.start_time)} - ${formatTime(newSlot.end_time)} น.`
+      );
+    }
+    await pool.query(
+      'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+      [booking.owner_id, `📅 ลูกค้า "${booking.customer_name || 'ลูกค้า'}" เลื่อนนัดเป็นวันที่ ${formatDate(newSlot.date)} เวลา ${formatTime(newSlot.start_time)} น.`]
+    );
+
+    // ── แจ้ง admin ทุกคน ──
+    const admins = await pool.query(
+      `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+    );
+    for (const admin of admins.rows) {
+      if (admin.line_user_id) {
+        sendLineMessage(
+          admin.line_user_id,
+          `📅 [ระบบ] มีการเลื่อนนัด\n\n` +
+          `ร้าน: ${booking.shop_name}\n` +
+          `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
+          `📅 วันใหม่: ${formatDate(newSlot.date)}\n` +
+          `🕐 เวลาใหม่: ${formatTime(newSlot.start_time)} - ${formatTime(newSlot.end_time)} น.`
+        );
+      }
+      await pool.query(
+        'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+        [admin.id, `📅 [ระบบ] เลื่อนนัด ร้าน "${booking.shop_name}" ลูกค้า "${booking.customer_name || 'ลูกค้า'}" วันใหม่ ${formatDate(newSlot.date)}`]
+      );
+    }
 
     res.json({
       message: 'เลื่อนนัดสำเร็จ!',
