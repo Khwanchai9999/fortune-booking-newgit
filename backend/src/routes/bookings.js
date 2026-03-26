@@ -47,8 +47,7 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
       return res.status(409).json({ message: 'ขออภัย เวลานี้ถูกจองแล้ว' });
     }
 
-    // ตรวจสอบว่า slot ยังไม่ผ่านไปแล้ว (เทียบกับเวลาไทย)
-    const slot = slotResult.rows[0];  // ← ประกาศครั้งเดียวที่นี่
+    const slot = slotResult.rows[0];
     const nowBKK = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
     const slotDateTime = new Date(`${slot.date}T${slot.start_time}+07:00`);
     if (slotDateTime <= nowBKK) {
@@ -244,15 +243,26 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
 
     const booking = bookingResult.rows[0];
 
+    // ── ตรวจสิทธิ์ ──
     if (req.user.role === 'customer') {
+      // ลูกค้ายกเลิกได้เฉพาะการจองของตัวเอง และทำได้แค่ status=canceled
       if (Number(booking.customer_id) !== Number(req.user.id) || status !== 'canceled') {
         return res.status(403).json({ message: 'ลูกค้ายกเลิกได้เท่านั้น' });
+      }
+      // ลูกค้ายกเลิกได้เฉพาะสถานะ pending หรือ confirmed (รวมถึงหลังอนุมัติสลิปแล้ว)
+      if (!['pending', 'confirmed'].includes(booking.status)) {
+        return res.status(400).json({ message: `ไม่สามารถยกเลิกได้ การจองมีสถานะ "${booking.status}"` });
       }
     } else if (req.user.role === 'owner') {
       if (Number(booking.owner_id) !== Number(req.user.id)) {
         return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
       }
+      // owner ทำไม่ได้กับการจองที่จบแล้ว
+      if (['canceled', 'completed'].includes(booking.status)) {
+        return res.status(400).json({ message: `การจองนี้มีสถานะ "${booking.status}" แล้ว` });
+      }
     }
+    // admin ไม่มีข้อจำกัดเพิ่มเติม
 
     await pool.query(
       'UPDATE bookings SET status = $1 WHERE id = $2',
@@ -260,6 +270,7 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
     );
 
     if (status === 'canceled') {
+      // คืน slot
       await pool.query(
         'UPDATE time_slots SET is_booked = false WHERE id = $1',
         [booking.slot_id]
@@ -270,36 +281,21 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
         booking.customer_line_id,
         messages.bookingCanceled(booking.shop_name, booking.date, booking.start_time)
       );
-
-      // ── แจ้งเจ้าของร้าน ──
-      const ownerResult = await pool.query(
-        'SELECT line_user_id FROM users WHERE id = $1', [booking.owner_id]
-      );
-      const ownerLineId = ownerResult.rows[0]?.line_user_id;
-      if (ownerLineId) {
-        sendLineMessage(
-          ownerLineId,
-          `❌ มีการยกเลิกการจอง!\n\n` +
-          `ร้าน: ${booking.shop_name}\n` +
-          `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
-          `วันที่: ${formatDate(booking.date)}\n` +
-          `เวลา: ${formatTime(booking.start_time)} น.`
-        );
-      }
       await pool.query(
         'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
-        [booking.owner_id, `❌ ลูกค้า "${booking.customer_name || 'ลูกค้า'}" ยกเลิกการจอง วันที่ ${formatDate(booking.date)} เวลา ${formatTime(booking.start_time)} น.`]
+        [booking.customer_id, `❌ การจองร้าน "${booking.shop_name}" วันที่ ${formatDate(booking.date)} เวลา ${formatTime(booking.start_time)} น. ถูกยกเลิกแล้ว`]
       );
 
-      // ── แจ้ง admin ทุกคน ──
-      const admins = await pool.query(
-        `SELECT id, line_user_id FROM users WHERE role = 'admin'`
-      );
-      for (const admin of admins.rows) {
-        if (admin.line_user_id) {
+      // ── แจ้งเจ้าของร้าน (เมื่อลูกค้าหรือ admin เป็นคนยกเลิก) ──
+      if (req.user.role !== 'owner') {
+        const ownerResult = await pool.query(
+          'SELECT line_user_id FROM users WHERE id = $1', [booking.owner_id]
+        );
+        const ownerLineId = ownerResult.rows[0]?.line_user_id;
+        if (ownerLineId) {
           sendLineMessage(
-            admin.line_user_id,
-            `❌ [ระบบ] มีการยกเลิกการจอง\n\n` +
+            ownerLineId,
+            `❌ มีการยกเลิกการจอง!\n\n` +
             `ร้าน: ${booking.shop_name}\n` +
             `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
             `วันที่: ${formatDate(booking.date)}\n` +
@@ -308,8 +304,31 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
         }
         await pool.query(
           'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
-          [admin.id, `❌ [ระบบ] ยกเลิกการจอง ร้าน "${booking.shop_name}" ลูกค้า "${booking.customer_name || 'ลูกค้า'}"`]
+          [booking.owner_id, `❌ ลูกค้า "${booking.customer_name || 'ลูกค้า'}" ยกเลิกการจอง วันที่ ${formatDate(booking.date)} เวลา ${formatTime(booking.start_time)} น.`]
         );
+      }
+
+      // ── แจ้ง admin ทุกคน (เมื่อลูกค้าหรือ owner เป็นคนยกเลิก) ──
+      if (req.user.role !== 'admin') {
+        const admins = await pool.query(
+          `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+        );
+        for (const admin of admins.rows) {
+          if (admin.line_user_id) {
+            sendLineMessage(
+              admin.line_user_id,
+              `❌ [ระบบ] มีการยกเลิกการจอง\n\n` +
+              `ร้าน: ${booking.shop_name}\n` +
+              `ลูกค้า: ${booking.customer_name || 'ลูกค้า'}\n` +
+              `วันที่: ${formatDate(booking.date)}\n` +
+              `เวลา: ${formatTime(booking.start_time)} น.`
+            );
+          }
+          await pool.query(
+            'INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
+            [admin.id, `❌ [ระบบ] ยกเลิกการจอง ร้าน "${booking.shop_name}" ลูกค้า "${booking.customer_name || 'ลูกค้า'}"`]
+          );
+        }
       }
     }
 
@@ -405,12 +424,10 @@ router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
       'UPDATE time_slots SET is_booked = false WHERE id = $1',
       [booking.slot_id]
     );
-
     await client.query(
       'UPDATE time_slots SET is_booked = true WHERE id = $1',
       [new_slot_id]
     );
-
     await client.query(
       'UPDATE bookings SET slot_id = $1 WHERE id = $2',
       [new_slot_id, id]
@@ -428,10 +445,10 @@ router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
     );
 
     // ── แจ้งเจ้าของร้าน ──
-    const ownerResult = await pool.query(
+    const ownerRes = await pool.query(
       'SELECT line_user_id FROM users WHERE id = $1', [booking.owner_id]
     );
-    const ownerLineId = ownerResult.rows[0]?.line_user_id;
+    const ownerLineId = ownerRes.rows[0]?.line_user_id;
     if (ownerLineId) {
       sendLineMessage(
         ownerLineId,
