@@ -8,7 +8,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const { startReminderJob } = require('./services/reminder');
+const { startReminderJob, wakeReminders } = require('./services/reminder');
 const { ENABLE_REMINDER_JOB, isProduction } = require('./config/env');
 
 // ไม่ยอมเริ่มถ้าไม่มีกุญแจเซ็น token ที่แข็งแรงพอ
@@ -94,6 +94,11 @@ app.post('/webhook', (req, res) => {
 // ===================================================
 // API Routes
 // ===================================================
+// ข้อมูลเปลี่ยน (เช่น จอง เลื่อนนัด อนุมัติสลิป) ให้งานแจ้งเตือนคำนวณเวลาใหม่
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', wakeReminders);
+  next();
+});
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/shops', require('./routes/shops'));
 app.use('/api/slots', require('./routes/slots'));

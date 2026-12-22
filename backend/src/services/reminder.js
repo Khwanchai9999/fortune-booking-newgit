@@ -15,17 +15,64 @@ const minutesToLabel = (mins) => {
   return `${m} นาที`;
 };
 
+// ไม่อ่านฐานข้อมูลทุกนาที เพื่อให้ Neon ได้พัก: จำเวลาแจ้งเตือนถัดไปไว้
+// ตื่นอย่างน้อยทุก 1 ชั่วโมง เผื่อมีการแก้ข้อมูลที่ไม่ได้ผ่าน API ตัวนี้
+const MAX_SLEEP_MS = 60 * 60 * 1000;
+let nextCheckAt = 0;
+let changes = 0;
+
+// เรียกเมื่อมีการแก้ข้อมูล รอบถัดไปจะคำนวณเวลาใหม่
+const wakeReminders = () => { nextCheckAt = 0; changes += 1; };
+
+const findNextDue = async () => {
+  const result = await pool.query(`
+    WITH upcoming AS (
+      SELECT (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok' AS start_at,
+             b.customer_reminder_minutes, s.owner_reminder_minutes,
+             b.customer_reminder_sent, b.owner_reminder_sent, b.arrival_notification_sent
+      FROM bookings b
+      JOIN time_slots ts ON b.slot_id = ts.id
+      JOIN shops s       ON b.shop_id = s.id
+      WHERE b.status = 'confirmed'
+    )
+    SELECT MIN(due) AS due FROM (
+      SELECT start_at - make_interval(mins => customer_reminder_minutes::int) AS due
+      FROM upcoming WHERE customer_reminder_sent = false AND start_at > NOW()
+      UNION ALL
+      SELECT start_at - make_interval(mins => owner_reminder_minutes::int)
+      FROM upcoming WHERE owner_reminder_sent = false AND start_at > NOW()
+      UNION ALL
+      SELECT start_at
+      FROM upcoming WHERE arrival_notification_sent = false AND start_at >= NOW() - INTERVAL '2 minutes'
+    ) d
+  `);
+  return result.rows[0].due;
+};
+
+// คืน true เมื่อรอบนี้ได้ตรวจฐานข้อมูลจริง
+const runDueReminders = async (now = Date.now()) => {
+  if (now < nextCheckAt) return false;
+  const seen = changes;
+  await sendCustomerReminders();
+  await sendOwnerReminders();
+  await sendArrivalNotifications();
+  const due = await findNextDue();
+  // ถ้ามีการแก้ข้อมูลระหว่างตรวจ ให้ตรวจใหม่รอบหน้า
+  if (seen === changes) {
+    nextCheckAt = Math.min(due ? due.getTime() : Infinity, now + MAX_SLEEP_MS);
+  }
+  return true;
+};
+
 const startReminderJob = () => {
   cron.schedule('* * * * *', async () => {
     try {
-      await sendCustomerReminders();
-      await sendOwnerReminders();
-      await sendArrivalNotifications();
+      await runDueReminders();
     } catch (err) {
       console.error('❌ Reminder job error:', err.message);
     }
   });
-  console.log('⏰ Reminder job เริ่มทำงานแล้ว (ทุก 1 นาที)');
+  console.log('⏰ Reminder job เริ่มทำงานแล้ว');
 };
 
 // ===================================================
@@ -201,4 +248,4 @@ const sendArrivalNotifications = async () => {
   }
 };
 
-module.exports = { startReminderJob, sendCustomerReminders, sendOwnerReminders, sendArrivalNotifications };
+module.exports = { startReminderJob, wakeReminders, runDueReminders, sendCustomerReminders, sendOwnerReminders, sendArrivalNotifications };

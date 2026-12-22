@@ -286,6 +286,15 @@ test('reminder: ส่งครั้งเดียว และไม่ส่
   assert.equal(pushes(), 1);
   await run();
   assert.equal(pushes(), 1);
+
+  // งานตามรอบ: ไม่อ่านฐานข้อมูลจนกว่าจะถึงเวลา หรือมีข้อมูลเปลี่ยน
+  const start = Date.now();
+  reminders.wakeReminders();
+  assert.equal(await reminders.runDueReminders(start), true);
+  assert.equal(await reminders.runDueReminders(start + 60000), false);
+  reminders.wakeReminders();
+  assert.equal(await reminders.runDueReminders(start + 60000), true);
+  assert.equal(await reminders.runDueReminders(start + 62 * 60000), true);
   await pool.end();
 });
 
