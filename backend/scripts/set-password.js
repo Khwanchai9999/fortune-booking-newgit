@@ -12,9 +12,9 @@ const { validatePassword } = require('../src/utils/passwordPolicy');
 function askHidden(question) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    process.stdout.write(question);
+    // ให้ readline พิมพ์คำถามก่อน แล้วค่อยปิดการแสดงผล ไม่งั้นคำถามจะถูกลบจากจอ
+    rl.question(question, (answer) => { rl.close(); process.stdout.write('\n'); resolve(answer); });
     rl._writeToOutput = () => {}; // ไม่แสดงรหัสผ่านบนจอ
-    rl.question('', (answer) => { rl.close(); process.stdout.write('\n'); resolve(answer); });
   });
 }
 
