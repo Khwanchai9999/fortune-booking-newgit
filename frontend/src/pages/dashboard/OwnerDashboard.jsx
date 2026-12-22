@@ -6,6 +6,8 @@ import { useState, useEffect } from 'react';
 import api from '../../api/axios';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
+import { startLineLink } from '../../api/line';
+import { todayBangkok } from '../../utils/date';
 
 // ── helper: แปลงวันที่เป็นภาษาไทย ──
 const formatDateTH = (dateVal) => {
@@ -213,10 +215,7 @@ export default function OwnerDashboard() {
   };
 
   // ── LINE Connect ──
-  const handleConnectLine = () => {
-    const token = localStorage.getItem('token');
-    window.location.href = `https://fortune-booking-backend.onrender.com/api/auth/line/link?_token=${token}`;
-  };
+  const handleConnectLine = () => startLineLink();
 
   const handleDisconnectLine = async () => {
     if (!confirm('ยืนยันยกเลิกการเชื่อม LINE? คุณจะไม่ได้รับแจ้งเตือนทาง LINE อีกต่อไป')) return;
@@ -745,7 +744,7 @@ export default function OwnerDashboard() {
                   <div className="form-group">
                     <label className="form-label">วันที่</label>
                     <input type="date" className="form-input"
-                      min={new Date().toISOString().split('T')[0]}
+                      min={todayBangkok()}
                       value={slotForm.date}
                       onChange={(e) => setSlotForm(p => ({ ...p, date: e.target.value }))} required />
                   </div>

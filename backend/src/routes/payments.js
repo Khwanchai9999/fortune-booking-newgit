@@ -8,7 +8,78 @@ const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
 const { uploadSlip } = require('../middleware/upload');
-const { sendLineMessage, messages } = require('../services/line');
+const { sendLineMessage, messages, formatDate, formatTime } = require('../services/line');
+const { MOCK_CARD_ENABLED } = require('../config/env');
+const { isId, sendError } = require('../utils/validate');
+
+for (const name of ['id', 'bookingId']) {
+  router.param(name, (req, res, next, value) =>
+    isId(value) ? next() : res.status(404).json({ message: 'ไม่พบข้อมูล' }));
+}
+
+// สถานะการชำระเงินที่ลูกค้ายังส่งสลิปได้ (จ่ายแล้วหรือคืนเงินแล้วส่งซ้ำไม่ได้)
+const SLIP_ALLOWED = ['pending', 'failed', 'reviewing'];
+
+// ตรวจสิทธิ์และสถานะ "ก่อน" อัปโหลดไฟล์ขึ้น Cloudinary
+async function checkSlipUpload(req, res, next) {
+  try {
+    const result = await pool.query(
+      `SELECT b.customer_id, b.status, p.status as payment_status
+       FROM bookings b JOIN payments p ON p.booking_id = b.id WHERE b.id = $1`,
+      [req.params.bookingId]
+    );
+    const booking = result.rows[0];
+    if (!booking) return res.status(404).json({ message: 'ไม่พบการจองนี้' });
+    if (booking.customer_id !== req.user.id) return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
+    if (booking.status === 'canceled') return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
+    if (!SLIP_ALLOWED.includes(booking.payment_status)) return res.status(400).json({ message: 'การจองนี้ชำระเงินเรียบร้อยแล้ว' });
+    next();
+  } catch (err) {
+    sendError(res, err, 'Check slip error:');
+  }
+}
+
+// ล็อกแถว payment + booking แล้วตรวจสิทธิ์เจ้าของร้าน ใช้กับอนุมัติ/ปฏิเสธ/เปลี่ยนสถานะ
+async function withPayment(req, res, label, handler) {
+  const client = await pool.connect();
+  let after;
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT p.*, b.customer_id, b.status as booking_status,
+              s.owner_id, s.name as shop_name,
+              u.line_user_id, u.name as customer_name, ts.date, ts.start_time
+       FROM payments p
+       JOIN bookings b ON p.booking_id = b.id
+       JOIN shops s ON b.shop_id = s.id
+       JOIN users u ON b.customer_id = u.id
+       JOIN time_slots ts ON b.slot_id = ts.id
+       WHERE p.id = $1
+       FOR UPDATE OF p, b`,
+      [req.params.id]
+    );
+    const p = result.rows[0];
+
+    let error = null;
+    if (!p) error = [404, 'ไม่พบข้อมูลการชำระเงิน'];
+    else if (req.user.role === 'owner' && p.owner_id !== req.user.id) error = [403, 'คุณไม่มีสิทธิ์จัดการการจองนี้'];
+    else ({ error = null, after } = await handler(client, p));
+
+    if (error) {
+      await client.query('ROLLBACK');
+      return res.status(error[0]).json({ message: error[1] });
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return sendError(res, err, label);
+  } finally {
+    client.release();
+  }
+
+  try { await after(); }
+  catch (err) { console.error('Notify error:', err.message); res.json({ message: 'บันทึกสำเร็จ' }); }
+}
 
 
 // ===================================================
@@ -55,6 +126,7 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
 router.post('/:bookingId/slip',
   authMiddleware,
   roleMiddleware('customer'),
+  checkSlipUpload,
   uploadSlip.single('slip'),
   async (req, res) => {
     try {
@@ -64,32 +136,21 @@ router.post('/:bookingId/slip',
         return res.status(400).json({ message: 'กรุณาอัปโหลดสลิป' });
       }
 
-      const booking = await pool.query(
-        'SELECT customer_id, status FROM bookings WHERE id = $1',
-        [bookingId]
-      );
-
-      if (!booking.rows[0]) {
-        return res.status(404).json({ message: 'ไม่พบการจองนี้' });
-      }
-
-      if (booking.rows[0].customer_id !== req.user.id) {
-        return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
-      }
-
-      if (booking.rows[0].status === 'canceled') {
-        return res.status(400).json({ message: 'การจองนี้ถูกยกเลิกแล้ว' });
-      }
-
       const slip_url = req.file.path; // Cloudinary URL
 
       // ✅ เปลี่ยนเป็น 'reviewing' แทน 'paid' — รอเจ้าของร้านอนุมัติก่อน
-      await pool.query(
-        `UPDATE payments
+      // เช็กสถานะซ้ำในคำสั่งเดียว กันกรณีถูกอนุมัติ/ยกเลิกระหว่างอัปโหลด
+      const updated = await pool.query(
+        `UPDATE payments p
          SET slip_url = $1, status = 'reviewing'
-         WHERE booking_id = $2`,
-        [slip_url, bookingId]
+         FROM bookings b
+         WHERE p.booking_id = $2 AND b.id = p.booking_id
+           AND b.status <> 'canceled' AND p.status = ANY($3)`,
+        [slip_url, bookingId, SLIP_ALLOWED]
       );
+      if (!updated.rowCount) {
+        return res.status(409).json({ message: 'สถานะการจองเปลี่ยนแล้ว กรุณารีเฟรชหน้า' });
+      }
 
       // แจ้งเตือนลูกค้าในระบบว่าส่งสลิปแล้ว รอการตรวจสอบ
       await pool.query(
@@ -152,56 +213,16 @@ router.post('/:bookingId/slip',
 // ===================================================
 // PATCH /api/payments/:id/approve - อนุมัติสลิป (owner/admin)
 // ===================================================
-router.patch('/:id/approve',
-  authMiddleware,
-  roleMiddleware('owner', 'admin'),
-  async (req, res) => {
-    try {
-      const { id } = req.params;
+router.patch('/:id/approve', authMiddleware, roleMiddleware('owner', 'admin'), (req, res) =>
+  withPayment(req, res, 'Approve payment error:', async (client, p) => {
+    // ต้องเป็นสลิปที่รออนุมัติ และการจองยังไม่ถูกยกเลิก
+    if (p.status !== 'reviewing') return { error: [400, 'สลิปนี้ไม่ได้อยู่ในสถานะรออนุมัติ'] };
+    if (p.booking_status === 'canceled') return { error: [400, 'การจองนี้ถูกยกเลิกแล้ว'] };
 
-      // ดึงข้อมูล payment พร้อม booking และ customer
-      const paymentData = await pool.query(
-        `SELECT p.*, b.id as booking_id, b.customer_id, b.slot_id,
-                s.owner_id, s.name as shop_name,
-                u.line_user_id, ts.date, ts.start_time
-         FROM payments p
-         JOIN bookings b ON p.booking_id = b.id
-         JOIN shops s ON b.shop_id = s.id
-         JOIN users u ON b.customer_id = u.id
-         JOIN time_slots ts ON b.slot_id = ts.id
-         WHERE p.id = $1`,
-        [id]
-      );
+    await client.query(`UPDATE payments SET status = 'paid', paid_at = NOW() WHERE id = $1`, [p.id]);
+    await client.query(`UPDATE bookings SET status = 'confirmed' WHERE id = $1 AND status = 'pending'`, [p.booking_id]);
 
-      if (!paymentData.rows[0]) {
-        return res.status(404).json({ message: 'ไม่พบข้อมูลการชำระเงิน' });
-      }
-
-      const p = paymentData.rows[0];
-
-      // เช็คสิทธิ์ owner ต้องเป็นเจ้าของร้านนั้น
-      if (req.user.role === 'owner' && p.owner_id !== req.user.id) {
-        return res.status(403).json({ message: 'คุณไม่มีสิทธิ์อนุมัติการจองนี้' });
-      }
-
-      if (p.status !== 'reviewing') {
-        return res.status(400).json({ message: 'สลิปนี้ไม่ได้อยู่ในสถานะรออนุมัติ' });
-      }
-
-      const now = new Date();
-
-      // อัปเดต payment เป็น paid
-      await pool.query(
-        `UPDATE payments SET status = 'paid', paid_at = $1 WHERE id = $2`,
-        [now, id]
-      );
-
-      // อัปเดต booking เป็น confirmed
-      await pool.query(
-        `UPDATE bookings SET status = 'confirmed' WHERE id = $1`,
-        [p.booking_id]
-      );
-
+    return { after: async () => {
       // ส่ง LINE แจ้งลูกค้าว่าชำระเงินสำเร็จ
       sendLineMessage(p.line_user_id, messages.paymentReceived(p.shop_name, p.date, p.start_time));
 
@@ -211,7 +232,7 @@ router.patch('/:id/approve',
         if (admin.line_user_id) {
           sendLineMessage(
             admin.line_user_id,
-            `✅ [ระบบ] อนุมัติสลิปแล้ว\n\nร้าน: ${p.shop_name}\nลูกค้า: ${p.customer_name || 'ลูกค้า'}\nวันที่: ${p.date} เวลา: ${String(p.start_time).slice(0,5)} น.`
+            `✅ [ระบบ] อนุมัติสลิปแล้ว\n\nร้าน: ${p.shop_name}\nลูกค้า: ${p.customer_name || 'ลูกค้า'}\nวันที่: ${formatDate(p.date)} เวลา: ${formatTime(p.start_time)} น.`
           );
         }
         await pool.query('INSERT INTO notifications (user_id, message) VALUES ($1, $2)',
@@ -226,62 +247,27 @@ router.patch('/:id/approve',
 
       res.json({ message: 'อนุมัติสลิปสำเร็จ! การจองได้รับการยืนยัน' });
 
-    } catch (err) {
-      console.error('Approve payment error:', err);
-      res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
-    }
-  }
+    } };
+  })
 );
 
 
 // ===================================================
 // PATCH /api/payments/:id/reject - ปฏิเสธสลิป (owner/admin)
 // ===================================================
-router.patch('/:id/reject',
-  authMiddleware,
-  roleMiddleware('owner', 'admin'),
-  async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { reason } = req.body; // เหตุผลที่ปฏิเสธ (optional)
+router.patch('/:id/reject', authMiddleware, roleMiddleware('owner', 'admin'), (req, res) =>
+  withPayment(req, res, 'Reject payment error:', async (client, p) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : ''; // เหตุผล (optional)
+    if (p.status !== 'reviewing') return { error: [400, 'สลิปนี้ไม่ได้อยู่ในสถานะรออนุมัติ'] };
 
-      const paymentData = await pool.query(
-        `SELECT p.*, b.id as booking_id, b.customer_id,
-                s.owner_id, s.name as shop_name,
-                u.line_user_id, ts.date, ts.start_time
-         FROM payments p
-         JOIN bookings b ON p.booking_id = b.id
-         JOIN shops s ON b.shop_id = s.id
-         JOIN users u ON b.customer_id = u.id
-         JOIN time_slots ts ON b.slot_id = ts.id
-         WHERE p.id = $1`,
-        [id]
-      );
+    // รีเซ็ต payment กลับเป็น pending (ให้ลูกค้าส่งสลิปใหม่)
+    await client.query(`UPDATE payments SET status = 'pending', slip_url = NULL WHERE id = $1`, [p.id]);
 
-      if (!paymentData.rows[0]) {
-        return res.status(404).json({ message: 'ไม่พบข้อมูลการชำระเงิน' });
-      }
-
-      const p = paymentData.rows[0];
-
-      if (req.user.role === 'owner' && p.owner_id !== req.user.id) {
-        return res.status(403).json({ message: 'คุณไม่มีสิทธิ์จัดการการจองนี้' });
-      }
-
-      if (p.status !== 'reviewing') {
-        return res.status(400).json({ message: 'สลิปนี้ไม่ได้อยู่ในสถานะรออนุมัติ' });
-      }
-
-      // รีเซ็ต payment กลับเป็น pending (ให้ลูกค้าส่งสลิปใหม่)
-      await pool.query(
-        `UPDATE payments SET status = 'pending', slip_url = NULL WHERE id = $1`,
-        [id]
-      );
-
+    return { after: async () => {
       // ส่ง LINE แจ้งลูกค้าว่าสลิปถูกปฏิเสธ
       const rejectMsg = reason
-        ? `❌ สลิปถูกปฏิเสธ\n\nร้าน: ${p.shop_name}\nวันที่: ${p.date} เวลา: ${p.start_time}\n\nเหตุผล: ${reason}\n\nกรุณาส่งสลิปใหม่อีกครั้ง`
-        : `❌ สลิปถูกปฏิเสธ\n\nร้าน: ${p.shop_name}\nวันที่: ${p.date} เวลา: ${p.start_time}\n\nกรุณาส่งสลิปใหม่อีกครั้ง`;
+        ? `❌ สลิปถูกปฏิเสธ\n\nร้าน: ${p.shop_name}\nวันที่: ${formatDate(p.date)} เวลา: ${formatTime(p.start_time)}\n\nเหตุผล: ${reason}\n\nกรุณาส่งสลิปใหม่อีกครั้ง`
+        : `❌ สลิปถูกปฏิเสธ\n\nร้าน: ${p.shop_name}\nวันที่: ${formatDate(p.date)} เวลา: ${formatTime(p.start_time)}\n\nกรุณาส่งสลิปใหม่อีกครั้ง`;
 
       sendLineMessage(p.line_user_id, rejectMsg);
 
@@ -293,11 +279,8 @@ router.patch('/:id/reject',
 
       res.json({ message: 'ปฏิเสธสลิปสำเร็จ' });
 
-    } catch (err) {
-      console.error('Reject payment error:', err);
-      res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
-    }
-  }
+    } };
+  })
 );
 
 
@@ -311,6 +294,11 @@ router.post('/:bookingId/card',
   async (req, res) => {
     try {
       const { bookingId } = req.params;
+      // บัตรจำลองใช้ได้เฉพาะตอนพัฒนา ห้ามใช้ยืนยันการชำระเงินจริง
+      if (!MOCK_CARD_ENABLED) {
+        return res.status(403).json({ message: 'ยังไม่เปิดรับชำระด้วยบัตร กรุณาโอนเงินและแนบสลิป' });
+      }
+
       const { card_number, card_name, expiry, cvv } = req.body;
 
       if (!card_number || !card_name || !expiry || !cvv) {
@@ -356,7 +344,7 @@ router.post('/:bookingId/card',
       await pool.query(
         `UPDATE payments
          SET status = 'paid', paid_at = $1, slip_url = $2
-         WHERE booking_id = $3`,
+         WHERE booking_id = $3 AND status IN ('pending', 'failed')`,
         [now, `/card-payment/****${last4}`, bookingId]
       );
 
@@ -397,31 +385,18 @@ router.post('/:bookingId/card',
 
 // ===================================================
 // PATCH /api/payments/:id/status - เจ้าของร้านอัปเดตสถานะ
+// สถานะ paid ตั้งตรงๆ ไม่ได้ ต้องผ่านการอนุมัติสลิปเท่านั้น
 // ===================================================
-router.patch('/:id/status',
-  authMiddleware,
-  roleMiddleware('owner', 'admin'),
-  async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { status } = req.body;
+router.patch('/:id/status', authMiddleware, roleMiddleware('owner', 'admin'), (req, res) =>
+  withPayment(req, res, 'Update payment status error:', async (client, p) => {
+    const { status } = req.body;
+    const from = { failed: ['pending', 'reviewing'], refunded: ['paid'] };
+    if (!from[status]) return { error: [400, 'สถานะไม่ถูกต้อง'] };
+    if (!from[status].includes(p.status)) return { error: [400, `เปลี่ยนจากสถานะ "${p.status}" ไม่ได้`] };
 
-      const allowed = ['paid', 'failed', 'refunded'];
-      if (!allowed.includes(status)) {
-        return res.status(400).json({ message: 'สถานะไม่ถูกต้อง' });
-      }
-
-      await pool.query(
-        'UPDATE payments SET status = $1 WHERE id = $2',
-        [status, id]
-      );
-
-      res.json({ message: `อัปเดตสถานะเป็น "${status}" สำเร็จ` });
-    } catch (err) {
-      console.error('Update payment status error:', err);
-      res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
-    }
-  }
+    await client.query('UPDATE payments SET status = $1 WHERE id = $2', [status, p.id]);
+    return { after: async () => res.json({ message: `อัปเดตสถานะเป็น "${status}" สำเร็จ` }) };
+  })
 );
 
 module.exports = router;

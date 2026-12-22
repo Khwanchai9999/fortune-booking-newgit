@@ -8,6 +8,10 @@ import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { startLineLink } from '../api/line';
+
+// บัตรจำลองแสดงเฉพาะตอนพัฒนา production ปิดเสมอ
+const CARD_ENABLED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_MOCK_CARD === 'true';
 
 export default function Checkout() {
   const { user } = useAuth();
@@ -147,13 +151,14 @@ export default function Checkout() {
               ยังไม่ได้เชื่อม LINE — จะ<strong>ไม่ได้รับแจ้งเตือน</strong>ก่อนถึงเวลานัด
             </span>
           </div>
-          <Link
-            to="/login"
+          <button
+            type="button"
+            onClick={startLineLink}
             className="btn btn-gold"
             style={{ padding: '0.35rem 1rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
           >
             เชื่อม LINE
-          </Link>
+          </button>
         </div>
       )}
 
@@ -186,7 +191,7 @@ export default function Checkout() {
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
         {[
           { key: 'slip', label: '🧾 โอนเงิน + สลิป' },
-          { key: 'card', label: '💳 บัตรเครดิต/เดบิต' },
+          ...(CARD_ENABLED ? [{ key: 'card', label: '💳 บัตรเครดิต/เดบิต' }] : []),
         ].map(t => (
           <button key={t.key}
             onClick={() => { setPayMethod(t.key); setError(''); }}

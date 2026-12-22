@@ -8,35 +8,40 @@
 // ===================================================
 
 const jwt = require('jsonwebtoken');
+const pool = require('../db');
 
-// middleware คือฟังก์ชันที่รัน "ก่อน" ที่ request จะถึง route จริงๆ
-// req = ข้อมูลที่ client ส่งมา
-// res = สิ่งที่ server จะตอบกลับ
-// next = ฟังก์ชันสำหรับบอกว่า "ผ่านแล้ว ไปต่อได้"
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
 
-  // ดึง token จาก Header ของ request
-  // format ของ header: "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  // format ของ header: "Authorization: Bearer <token>"
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // เอาแค่ส่วนหลัง "Bearer "
+  const token = authHeader && authHeader.split(' ')[1];
 
-  // ถ้าไม่มี token = ยังไม่ได้ล็อกอิน
   if (!token) {
     return res.status(401).json({ message: 'กรุณาล็อกอินก่อน' });
   }
 
+  let decoded;
   try {
-    // ตรวจสอบว่า token ถูกต้องและยังไม่หมดอายุ
-    // jwt.verify จะ decode token ออกมาเป็นข้อมูล user
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    // เก็บข้อมูล user ไว้ใน req เพื่อให้ route ถัดไปนำไปใช้ได้
-    req.user = decoded; // มี id, role, name, email
-
-    next(); // ผ่านแล้ว ไปต่อได้
+    decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
   } catch (err) {
-    // Token ไม่ถูกต้อง หรือหมดอายุ
     return res.status(401).json({ message: 'Token ไม่ถูกต้องหรือหมดอายุ' });
+  }
+
+  try {
+    // อ่านสิทธิ์จากฐานข้อมูลเสมอ บัญชีที่ถูกลบหรือเปลี่ยนรหัสแล้วใช้ token เดิมไม่ได้
+    const result = await pool.query(
+      'SELECT id, email, name, role, token_version FROM users WHERE id = $1 AND deleted_at IS NULL',
+      [decoded.id]
+    );
+    const user = result.rows[0];
+    if (!user || user.token_version !== decoded.tv) {
+      return res.status(401).json({ message: 'Token ไม่ถูกต้องหรือหมดอายุ' });
+    }
+    req.user = user; // มี id, role, name, email
+    next();
+  } catch (err) {
+    console.error('Auth error:', err.message);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
   }
 };
 

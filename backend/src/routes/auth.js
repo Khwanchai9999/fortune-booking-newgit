@@ -10,6 +10,8 @@ const crypto = require('crypto');
 const pool   = require('../db');
 const authMiddleware = require('../middleware/auth');
 const { validatePassword } = require('../utils/passwordPolicy');
+const { sendError } = require('../utils/validate');
+const { EMAIL_SEND_ENABLED, LINE_API_BASE, BREVO_API_URL } = require('../config/env');
 
 const {
   LINE_LOGIN_CHANNEL_ID,
@@ -18,9 +20,15 @@ const {
   FRONTEND_URL,
 } = require('../config/line');
 
+// เก็บเฉพาะ hash ของ token/state ลงฐานข้อมูล
+const sha256 = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+const randomToken = () => crypto.randomBytes(32).toString('hex');
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 function generateToken(user) {
   return jwt.sign(
-    { id: user.id, email: user.email, name: user.name, role: user.role },
+    { id: user.id, email: user.email, name: user.name, role: user.role, tv: user.token_version },
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
@@ -34,6 +42,11 @@ router.post('/register', async (req, res) => {
     const { email, password, name, role, phone } = req.body;
     if (!email || !password || !name)
       return res.status(400).json({ message: 'กรุณากรอกข้อมูลให้ครบ' });
+    if ([email, password, name].some((v) => typeof v !== 'string') || (phone && typeof phone !== 'string'))
+      return res.status(400).json({ message: 'ข้อมูลไม่ถูกต้อง' });
+    // โดเมน @line.user สงวนไว้ให้บัญชีที่สร้างจาก LINE
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.toLowerCase().endsWith('@line.user'))
+      return res.status(400).json({ message: 'รูปแบบอีเมลไม่ถูกต้อง' });
 
     const { valid, errors } = validatePassword(password);
     if (!valid)
@@ -54,8 +67,7 @@ router.post('/register', async (req, res) => {
     );
     res.status(201).json({ message: 'สมัครสมาชิกสำเร็จ', user: result.rows[0] });
   } catch (err) {
-    console.error('Register error:', err);
-    res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
+    sendError(res, err, 'Register error:');
   }
 });
 
@@ -79,7 +91,7 @@ function getAttemptRecord(email) {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password)
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password)
       return res.status(400).json({ message: 'กรุณากรอกอีเมลและรหัสผ่าน' });
 
     const record = getAttemptRecord(email.toLowerCase());
@@ -103,7 +115,7 @@ router.post('/login', async (req, res) => {
       record.lockedUntil = null;
     }
 
-    const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+    const result = await pool.query('SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL', [email]);
     const user = result.rows[0];
     const isValid = user && (await bcrypt.compare(password, user.password));
 
@@ -134,7 +146,7 @@ router.post('/login', async (req, res) => {
     res.json({
       message: 'ล็อกอินสำเร็จ',
       token,
-      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      user: publicUser(user),
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -164,8 +176,10 @@ router.get('/me', authMiddleware, async (req, res) => {
 // ===================================================
 router.put('/line', authMiddleware, async (req, res) => {
   try {
-    const { line_user_id } = req.body;
-    await pool.query('UPDATE users SET line_user_id = $1 WHERE id = $2', [line_user_id, req.user.id]);
+    // ทำได้แค่ยกเลิกการเชื่อม การเชื่อมใหม่ต้องผ่าน LINE OAuth เท่านั้น
+    if (req.body.line_user_id !== null)
+      return res.status(400).json({ message: 'กรุณาเชื่อม LINE ผ่านปุ่มเข้าสู่ระบบ LINE' });
+    await pool.query('UPDATE users SET line_user_id = NULL WHERE id = $1', [req.user.id]);
     res.json({ message: 'อัปเดต LINE ID สำเร็จ' });
   } catch (err) {
     console.error('Update LINE error:', err);
@@ -178,13 +192,13 @@ router.put('/line', authMiddleware, async (req, res) => {
 // ===================================================
 router.post('/forgot-password', async (req, res) => {
   const { email } = req.body;
-  if (!email)
+  if (typeof email !== 'string' || !email)
     return res.status(400).json({ message: 'กรุณากรอกอีเมล' });
 
   const successMsg = { message: 'หากอีเมลนี้มีในระบบ คุณจะได้รับอีเมลภายในไม่กี่นาที' };
 
   try {
-    const result = await pool.query('SELECT id, name FROM users WHERE email = $1', [email]);
+    const result = await pool.query('SELECT id, name FROM users WHERE email = $1 AND deleted_at IS NULL', [email]);
     if (!result.rows[0]) return res.json(successMsg);
 
     const user = result.rows[0];
@@ -197,23 +211,29 @@ router.post('/forgot-password', async (req, res) => {
       [user.id]
     );
     if (parseInt(recentTokens.rows[0].count) >= 3)
-      return res.status(429).json({ message: 'ขอรีเซ็ตรหัสได้ไม่เกิน 3 ครั้ง/ชั่วโมง กรุณารอสักครู่' });
+      return res.json(successMsg); // ตอบเหมือนกันเสมอ ไม่บอกว่ามีบัญชีนี้หรือไม่
 
-    await pool.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [user.id]);
+    // ยกเลิกลิงก์เก่า (ไม่ลบแถว เพื่อให้การนับ 3 ครั้ง/ชั่วโมงยังทำงาน)
+    await pool.query('UPDATE password_reset_tokens SET used = true WHERE user_id = $1', [user.id]);
 
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
     await pool.query(
       'INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)',
-      [user.id, token, expiresAt]
+      [user.id, sha256(token), expiresAt]
     );
 
     const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
 
+    if (!EMAIL_SEND_ENABLED) {
+      console.log('🔕 [dry-run] ไม่ได้ส่งอีเมล (EMAIL_SEND_ENABLED ไม่ได้เปิด)');
+      return res.json(successMsg);
+    }
+
     // ✅ ส่งผ่าน Brevo API (HTTPS — ใช้ได้บน Render Free)
     const brevoRes = await axios.post(
-      'https://api.brevo.com/v3/smtp/email',
+      BREVO_API_URL,
       {
         sender: {
           name:  process.env.BREVO_FROM_NAME  || 'Fortune Booking',
@@ -225,7 +245,7 @@ router.post('/forgot-password', async (req, res) => {
           <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:2rem;
                       background:#1a1a1a;color:#f5d48e;border-radius:12px;">
             <h2 style="color:#c9a227;">🔮 Fortune Booking</h2>
-            <p>สวัสดีคุณ <strong>${user.name}</strong></p>
+            <p>สวัสดีคุณ <strong>${escapeHtml(user.name)}</strong></p>
             <p>คุณได้ขอรีเซ็ตรหัสผ่าน กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่</p>
             <div style="text-align:center;margin:2rem 0;">
               <a href="${resetLink}"
@@ -251,7 +271,7 @@ router.post('/forgot-password', async (req, res) => {
       }
     );
 
-    console.log('✅ Brevo email sent:', brevoRes.data);
+    console.log('✅ Brevo email sent:', brevoRes.data?.messageId);
     res.json(successMsg);
 
   } catch (err) {
@@ -265,7 +285,7 @@ router.post('/forgot-password', async (req, res) => {
 // ===================================================
 router.post('/reset-password', async (req, res) => {
   const { token, password } = req.body;
-  if (!token || !password)
+  if (typeof token !== 'string' || typeof password !== 'string' || !token || !password)
     return res.status(400).json({ message: 'ข้อมูลไม่ครบ' });
 
   const { valid, errors } = validatePassword(password);
@@ -273,21 +293,23 @@ router.post('/reset-password', async (req, res) => {
     return res.status(400).json({ message: errors[0], errors });
 
   try {
+    const hashed = await bcrypt.hash(password, 12);
+
+    // ใช้ token และเปลี่ยนรหัสในคำสั่งเดียว กันการใช้ลิงก์เดิมซ้ำพร้อมกัน
     const result = await pool.query(
-      `SELECT prt.*, u.email FROM password_reset_tokens prt
-       JOIN users u ON prt.user_id = u.id
-       WHERE prt.token = $1 AND prt.used = false AND prt.expires_at > NOW()`,
-      [token]
+      `WITH used_token AS (
+         UPDATE password_reset_tokens SET used = true
+         WHERE token = $1 AND used = false AND expires_at > NOW()
+         RETURNING user_id
+       )
+       UPDATE users SET password = $2, token_version = token_version + 1
+       FROM used_token WHERE users.id = used_token.user_id AND users.deleted_at IS NULL
+       RETURNING users.id`,
+      [sha256(token), hashed]
     );
 
     if (!result.rows[0])
       return res.status(400).json({ message: 'ลิงก์หมดอายุหรือไม่ถูกต้อง กรุณาขอรีเซ็ตใหม่' });
-
-    const { user_id } = result.rows[0];
-    const hashed = await bcrypt.hash(password, 12);
-
-    await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, user_id]);
-    await pool.query('UPDATE password_reset_tokens SET used = true WHERE token = $1', [token]);
 
     res.json({ message: 'ตั้งรหัสผ่านใหม่สำเร็จ! กรุณาเข้าสู่ระบบ' });
   } catch (err) {
@@ -298,61 +320,111 @@ router.post('/reset-password', async (req, res) => {
 
 // ===================================================
 // LINE LOGIN OAUTH
+//
+// - state เป็นค่าสุ่ม เก็บแบบ hash มีอายุ 10 นาที ใช้ได้ครั้งเดียว
+// - ไม่ส่ง JWT ผ่าน URL: ส่งเป็น code ครั้งเดียว แล้วให้หน้าเว็บมาแลก
+// - login: ต้องมี verifier ที่อยู่ในเบราว์เซอร์ที่เริ่มล็อกอินเท่านั้น
+// - link: ต้องยืนยันด้วย token ของบัญชีเดียวกับที่กดเชื่อม
 // ===================================================
 
-// GET /api/auth/line/link  — เชื่อม LINE กับบัญชีที่ล็อกอินอยู่แล้ว (owner/admin)
-// รับ JWT token ผ่าน query param _token เพราะ browser redirect ไม่สามารถส่ง Authorization header ได้
-router.get('/line/link', async (req, res) => {
-  if (!LINE_LOGIN_CHANNEL_ID)
-    return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
+const STATE_TTL = "NOW() + INTERVAL '10 minutes'";
 
-  // อ่าน token จาก query param
-  const token = req.query._token;
-  if (!token)
-    return res.status(401).json({ message: 'กรุณาล็อกอินก่อน' });
-
-  let userId;
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    userId = decoded.id;
-  } catch {
-    return res.status(401).json({ message: 'Token ไม่ถูกต้องหรือหมดอายุ' });
-  }
-
-  // ฝัง userId ลงใน state เพื่อส่งผ่าน OAuth flow
-  const statePayload = `link_${userId}_${Date.now()}`;
-
-  const lineAuthURL =
-    'https://access.line.me/oauth2/v2.1/authorize?' +
+async function createLineAuthURL(mode, userId, challenge) {
+  const state = randomToken();
+  await pool.query('DELETE FROM oauth_states WHERE expires_at < NOW()');
+  await pool.query(
+    `INSERT INTO oauth_states (state_hash, mode, user_id, challenge, expires_at) VALUES ($1, $2, $3, $4, ${STATE_TTL})`,
+    [sha256(state), mode, userId, challenge]
+  );
+  return 'https://access.line.me/oauth2/v2.1/authorize?' +
     new URLSearchParams({
       response_type: 'code',
       client_id:     LINE_LOGIN_CHANNEL_ID,
       redirect_uri:  LINE_CALLBACK_URL,
-      state:         statePayload,
+      state,
       scope:         'profile openid',
     }).toString();
+}
 
-  res.redirect(lineAuthURL);
+async function createHandoff(mode, userId, lineUserId, challenge) {
+  const code = randomToken();
+  await pool.query('DELETE FROM oauth_handoffs WHERE expires_at < NOW()');
+  await pool.query(
+    `INSERT INTO oauth_handoffs (code_hash, mode, user_id, line_user_id, challenge, expires_at)
+     VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '2 minutes')`,
+    [sha256(code), mode, userId, lineUserId, challenge]
+  );
+  return code;
+}
+
+// POST /api/auth/line/link/start — เริ่มเชื่อม LINE กับบัญชีที่ล็อกอินอยู่
+router.post('/line/link/start', authMiddleware, async (req, res) => {
+  if (!LINE_LOGIN_CHANNEL_ID)
+    return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
+  try {
+    res.json({ url: await createLineAuthURL('link', req.user.id, null) });
+  } catch (err) {
+    sendError(res, err, 'LINE link start error:');
+  }
 });
 
-router.get('/line/login', (req, res) => {
+// POST /api/auth/line/link/confirm — บันทึกการเชื่อม หลังกลับมาจาก LINE
+router.post('/line/link/confirm', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `DELETE FROM oauth_handoffs
+       WHERE code_hash = $1 AND mode = 'link' AND user_id = $2 AND expires_at > NOW()
+       RETURNING line_user_id`,
+      [sha256(req.body.code), req.user.id]
+    );
+    if (!result.rows[0])
+      return res.status(400).json({ message: 'การเชื่อม LINE หมดอายุ กรุณาลองใหม่' });
+
+    await pool.query('UPDATE users SET line_user_id = $1 WHERE id = $2', [result.rows[0].line_user_id, req.user.id]);
+    res.json({ message: 'เชื่อม LINE สำเร็จ' });
+  } catch (err) {
+    if (err.code === '23505')
+      return res.status(409).json({ message: 'บัญชี LINE นี้ถูกเชื่อมกับผู้ใช้อื่นแล้ว กรุณาใช้บัญชี LINE อื่น' });
+    sendError(res, err, 'LINE link confirm error:');
+  }
+});
+
+// POST /api/auth/line/exchange — แลก code เป็น token หลังล็อกอินด้วย LINE
+router.post('/line/exchange', async (req, res) => {
+  const { code, verifier } = req.body;
+  if (typeof code !== 'string' || typeof verifier !== 'string')
+    return res.status(400).json({ message: 'ข้อมูลไม่ครบ' });
+  try {
+    const result = await pool.query(
+      `DELETE FROM oauth_handoffs
+       WHERE code_hash = $1 AND mode = 'login' AND challenge = $2 AND expires_at > NOW()
+       RETURNING user_id`,
+      [sha256(code), sha256(verifier)]
+    );
+    const found = result.rows[0] && await pool.query(
+      'SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL', [result.rows[0].user_id]
+    );
+    const user = found?.rows[0];
+    if (!user)
+      return res.status(400).json({ message: 'การเข้าสู่ระบบหมดอายุ กรุณาลองใหม่' });
+
+    res.json({ token: generateToken(user), user: publicUser(user) });
+  } catch (err) {
+    sendError(res, err, 'LINE exchange error:');
+  }
+});
+
+// GET /api/auth/line/login?challenge=<sha256 ของ verifier ในเบราว์เซอร์>
+router.get('/line/login', async (req, res) => {
   if (!LINE_LOGIN_CHANNEL_ID)
     return res.status(500).json({ message: 'ยังไม่ได้ตั้งค่า LINE_LOGIN_CHANNEL_ID' });
-
-  const lineAuthURL =
-    'https://access.line.me/oauth2/v2.1/authorize?' +
-    new URLSearchParams({
-      response_type: 'code',
-      client_id:     LINE_LOGIN_CHANNEL_ID,
-      redirect_uri:  LINE_CALLBACK_URL,
-      state:         'fortune_' + Date.now(),
-      scope:         'profile openid',
-    }).toString();
 
   const ua = req.headers['user-agent'] || '';
   const isLineApp = ua.includes('Line/');
 
   if (isLineApp) {
+    // openExternalBrowser=1 ให้แอป LINE เปิดลิงก์ในเบราว์เซอร์หลักของเครื่อง
+    const externalUrl = `${FRONTEND_URL}/login?openExternalBrowser=1`;
     return res.send(`
       <!DOCTYPE html>
       <html lang="th">
@@ -370,41 +442,51 @@ router.get('/line/login', (req, res) => {
           .btn { display: block; padding: 0.85rem 1.5rem; background: #06C755; color: white; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 1rem; margin-bottom: 0.75rem; }
           .hint { font-size: 0.8rem; color: #999; }
         </style>
-        <script>
-          window.onload = function() {
-            try { window.open('${lineAuthURL}', '_system'); } catch(e) {}
-          };
-        </script>
       </head>
       <body>
         <div class="card">
           <div class="icon">🌐</div>
           <h2>กรุณาเปิดใน Browser</h2>
-          <p>กด <strong>"คัดลอกลิงก์"</strong> แล้วเปิดใน Chrome หรือ Safari เพื่อเข้าสู่ระบบด้วย LINE</p>
-          <a href="${lineAuthURL}" class="btn">เปิดใน Browser</a>
-          <p class="hint">หรือคัดลอก URL แล้วเปิดใน Chrome:<br><small>${lineAuthURL.substring(0, 50)}...</small></p>
+          <p>กด <strong>"เปิดใน Browser"</strong> แล้วกดเข้าสู่ระบบด้วย LINE อีกครั้ง</p>
+          <a href="${externalUrl}" class="btn">เปิดใน Browser</a>
+          <p class="hint">หรือเปิดเว็บไซต์ใน Chrome / Safari</p>
         </div>
       </body>
       </html>
     `);
   }
 
-  res.redirect(lineAuthURL);
+  const { challenge } = req.query;
+  if (!/^[0-9a-f]{64}$/.test(challenge || '')) return res.redirect(`${FRONTEND_URL}/login`);
+  try {
+    res.redirect(await createLineAuthURL('login', null, challenge));
+  } catch (err) {
+    console.error('LINE login error:', err.message);
+    res.redirect(`${FRONTEND_URL}/login?error=line_failed`);
+  }
 });
 
 router.get('/line/callback', async (req, res) => {
   const { code, error, state } = req.query;
-  if (error || !code) {
+  if (error || !code || !state) {
     console.error('LINE callback error:', error);
     return res.redirect(`${FRONTEND_URL}/login?error=line_cancelled`);
   }
 
   try {
+    // ใช้ state ได้ครั้งเดียว และต้องเป็นค่าที่เราออกให้เท่านั้น
+    const stateResult = await pool.query(
+      'DELETE FROM oauth_states WHERE state_hash = $1 AND expires_at > NOW() RETURNING mode, user_id, challenge',
+      [sha256(state)]
+    );
+    const saved = stateResult.rows[0];
+    if (!saved) return res.redirect(`${FRONTEND_URL}/login?error=line_failed`);
+
     const tokenRes = await axios.post(
-      'https://api.line.me/oauth2/v2.1/token',
+      `${LINE_API_BASE}/oauth2/v2.1/token`,
       new URLSearchParams({
         grant_type:    'authorization_code',
-        code,
+        code:          String(code),
         redirect_uri:  LINE_CALLBACK_URL,
         client_id:     LINE_LOGIN_CHANNEL_ID,
         client_secret: LINE_LOGIN_CHANNEL_SECRET,
@@ -413,75 +495,57 @@ router.get('/line/callback', async (req, res) => {
     );
     const { access_token } = tokenRes.data;
 
-    const profileRes = await axios.get('https://api.line.me/v2/profile', {
+    const profileRes = await axios.get(`${LINE_API_BASE}/v2/profile`, {
       headers: { Authorization: `Bearer ${access_token}` },
     });
     const { userId: lineUserId, displayName } = profileRes.data;
 
-    // ── กรณี: เชื่อม LINE กับบัญชีที่มีอยู่แล้ว (owner/admin) ──
-    // state มีรูปแบบ link_{userId}_{timestamp}
-    if (state && state.startsWith('link_')) {
-      const parts = state.split('_');
-      const targetUserId = parseInt(parts[1]);
-
-      if (!isNaN(targetUserId)) {
-        // ตรวจว่า lineUserId นี้ถูกใช้กับบัญชีอื่นหรือยัง
-        const alreadyUsed = await pool.query(
-          'SELECT id FROM users WHERE line_user_id = $1 AND id != $2',
-          [lineUserId, targetUserId]
-        );
-        if (alreadyUsed.rows.length > 0) {
-          return res.redirect(`${FRONTEND_URL}/line-callback?error=line_already_used`);
-        }
-
-        // อัปเดต line_user_id ให้กับบัญชีที่มีอยู่
-        await pool.query(
-          'UPDATE users SET line_user_id = $1 WHERE id = $2',
-          [lineUserId, targetUserId]
-        );
-
-        const updatedUser = await pool.query(
-          'SELECT id, email, name, role, line_user_id FROM users WHERE id = $1',
-          [targetUserId]
-        );
-        const user = updatedUser.rows[0];
-        console.log(`✅ LINE: เชื่อมบัญชีสำเร็จ → ${user.name} (${lineUserId})`);
-
-        const jwtToken = generateToken(user);
-        const userEncoded = encodeURIComponent(
-          JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
-        );
-        return res.redirect(`${FRONTEND_URL}/line-callback?token=${jwtToken}&user=${userEncoded}&linked=1`);
+    // ── กรณี: เชื่อม LINE กับบัญชีที่มีอยู่แล้ว ──
+    if (saved.mode === 'link') {
+      const alreadyUsed = await pool.query(
+        'SELECT id FROM users WHERE line_user_id = $1 AND id != $2 AND deleted_at IS NULL',
+        [lineUserId, saved.user_id]
+      );
+      if (alreadyUsed.rows.length > 0) {
+        return res.redirect(`${FRONTEND_URL}/line-callback?error=line_already_used`);
       }
+      const linkCode = await createHandoff('link', saved.user_id, lineUserId, null);
+      return res.redirect(`${FRONTEND_URL}/line-callback?link_code=${linkCode}`);
     }
 
-    // ── กรณีปกติ: LINE Login (customer) ──
+    // ── กรณีปกติ: LINE Login ──
     let user;
-    const found = await pool.query('SELECT * FROM users WHERE line_user_id = $1', [lineUserId]);
+    const found = await pool.query(
+      'SELECT * FROM users WHERE line_user_id = $1 ORDER BY (deleted_at IS NULL) DESC LIMIT 1',
+      [lineUserId]
+    );
+
+    if (found.rows[0]?.deleted_at) {
+      return res.redirect(`${FRONTEND_URL}/login?error=line_failed`); // บัญชีถูกปิดแล้ว
+    }
 
     if (found.rows.length === 0) {
       const fakeEmail  = `line_${lineUserId}@line.user`;
-      const fakePwHash = await bcrypt.hash(Math.random().toString(36) + Date.now(), 10);
+      const fakePwHash = await bcrypt.hash(randomToken(), 10);
       const newRow = await pool.query(
         `INSERT INTO users (email, password, name, role, line_user_id)
          VALUES ($1, $2, $3, 'customer', $4)
-         RETURNING id, email, name, role, line_user_id`,
+         RETURNING id`,
         [fakeEmail, fakePwHash, displayName, lineUserId]
       );
       user = newRow.rows[0];
-      console.log(`✅ LINE: สร้าง user ใหม่ → ${displayName} (${lineUserId})`);
+      console.log('✅ LINE: สร้าง user ใหม่ id', user.id);
     } else {
       user = found.rows[0];
-      await pool.query('UPDATE users SET name = $1 WHERE id = $2', [displayName, user.id]);
-      user.name = displayName;
-      console.log(`✅ LINE: login สำเร็จ → ${displayName} (${lineUserId})`);
+      // อัปเดตชื่อเฉพาะบัญชีที่สร้างจาก LINE ไม่เขียนทับชื่อบัญชีอีเมล
+      if (user.email.endsWith('@line.user')) {
+        await pool.query('UPDATE users SET name = $1 WHERE id = $2', [displayName, user.id]);
+      }
+      console.log('✅ LINE: login สำเร็จ id', user.id);
     }
 
-    const jwtToken = generateToken(user);
-    const userEncoded = encodeURIComponent(
-      JSON.stringify({ id: user.id, email: user.email, name: user.name, role: user.role })
-    );
-    res.redirect(`${FRONTEND_URL}/line-callback?token=${jwtToken}&user=${userEncoded}`);
+    const handoff = await createHandoff('login', user.id, null, saved.challenge);
+    res.redirect(`${FRONTEND_URL}/line-callback?code=${handoff}`);
   } catch (err) {
     console.error('LINE callback error:', err.response?.data || err.message);
     res.redirect(`${FRONTEND_URL}/login?error=line_failed`);

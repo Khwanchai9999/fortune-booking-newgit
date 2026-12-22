@@ -5,6 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
+import { TIME_ZONE } from '../utils/date';
 
 export default function Notifications() {
   const [notifications, setNotifications] = useState([]);
@@ -65,7 +66,7 @@ export default function Notifications() {
                 )}
               </div>
               <p style={{ color: '#555', fontSize: '0.75rem', marginTop: '0.3rem' }}>
-                {new Date(n.created_at).toLocaleString('th-TH')}
+                {new Date(n.created_at).toLocaleString('th-TH', { timeZone: TIME_ZONE })}
               </p>
             </div>
           ))}

@@ -36,7 +36,8 @@ api.interceptors.response.use(
 
   (error) => {
     // ถ้า token หมดอายุ (401) ให้ logout อัตโนมัติ
-    if (error.response?.status === 401) {
+    // ยกเว้นหน้าล็อกอินเอง ไม่งั้นข้อความ "รหัสผ่านผิด" จะหายเพราะหน้าถูกโหลดใหม่
+    if (error.response?.status === 401 && !error.config?.url?.includes('/api/auth/login')) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login'; // redirect ไปหน้า login

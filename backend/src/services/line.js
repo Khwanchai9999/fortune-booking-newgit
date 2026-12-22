@@ -3,12 +3,17 @@
 // ===================================================
 
 const axios = require('axios');
+const { LINE_SEND_ENABLED, LINE_API_BASE } = require('../config/env');
 
 const sendLineMessage = async (lineUserId, message) => {
   if (!lineUserId) return;
+  if (!LINE_SEND_ENABLED) {
+    console.log('🔕 [dry-run] ไม่ได้ส่ง LINE (LINE_SEND_ENABLED ไม่ได้เปิด)');
+    return;
+  }
   try {
     await axios.post(
-      'https://api.line.me/v2/bot/message/push',
+      `${LINE_API_BASE}/v2/bot/message/push`,
       { to: lineUserId, messages: [{ type: 'text', text: message }] },
       {
         headers: {

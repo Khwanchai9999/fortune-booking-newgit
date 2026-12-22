@@ -2,13 +2,15 @@
 // pages/LineCallback.jsx  ── ไฟล์ใหม่
 //
 // หน้านี้รับ callback จาก backend หลัง LINE OAuth สำเร็จ
-// Backend redirect มาที่ /line-callback?token=xxx&user=xxx
-// หน้านี้อ่าน token + user จาก URL แล้ว login ต่อ
+// Backend redirect มาที่ /line-callback?code=xxx (ล็อกอิน) หรือ ?link_code=xxx (เชื่อมบัญชี)
+// หน้านี้นำ code ครั้งเดียวไปแลกกับ backend — ไม่มี token อยู่ใน URL
 // ===================================================
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import api from '../api/axios';
+import { getLineVerifier, clearLineVerifier } from '../api/line';
 
 export default function LineCallback() {
   const { login } = useAuth();
@@ -16,9 +18,14 @@ export default function LineCallback() {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState('กำลังเข้าสู่ระบบด้วย LINE...');
 
+  const started = useRef(false); // code ใช้ได้ครั้งเดียว กัน StrictMode เรียกซ้ำ
+
   useEffect(() => {
-    const token = searchParams.get('token');
-    const userRaw = searchParams.get('user');
+    if (started.current) return;
+    started.current = true;
+
+    const code = searchParams.get('code');
+    const linkCode = searchParams.get('link_code');
     const error = searchParams.get('error');
 
     // ──────────────────────────────────────────────
@@ -37,38 +44,44 @@ export default function LineCallback() {
     }
 
     // ──────────────────────────────────────────────
-    // กรณีสำเร็จ: รับ token และ user จาก URL
+    // กรณีสำเร็จ: แลก code กับ backend
     // ──────────────────────────────────────────────
-    if (!token || !userRaw) {
+    if (!code && !linkCode) {
       setStatus('ไม่พบข้อมูลการเข้าสู่ระบบ กรุณาลองใหม่');
       setTimeout(() => navigate('/login'), 2500);
       return;
     }
 
-    try {
-      const user = JSON.parse(decodeURIComponent(userRaw));
-      const isLinked = searchParams.get('linked') === '1';
+    // ลบ code ออกจากประวัติเบราว์เซอร์
+    window.history.replaceState(null, '', '/line-callback');
 
-      // บันทึก token + user ลง AuthContext (และ localStorage)
-      login(token, user);
+    const goHome = (role) => setTimeout(() => {
+      if (role === 'admin') navigate('/dashboard/admin');
+      else if (role === 'owner') navigate('/dashboard/owner');
+      else navigate('/');
+    }, 1000);
 
-      if (isLinked) {
+    const run = async () => {
+      if (linkCode) {
+        await api.post('/api/auth/line/link/confirm', { code: linkCode });
+        const res = await api.get('/api/auth/me');
+        login(localStorage.getItem('token'), res.data.user);
         setStatus(`✅ เชื่อม LINE สำเร็จ! กำลังกลับสู่หน้า Dashboard...`);
-      } else {
-        setStatus(`ยินดีต้อนรับ ${user.name}! กำลังนำคุณไปยังหน้าหลัก...`);
+        goHome(res.data.user.role);
+        return;
       }
 
-      // redirect ตาม role (เหมือน email login)
-      setTimeout(() => {
-        if (user.role === 'admin') navigate('/dashboard/admin');
-        else if (user.role === 'owner') navigate('/dashboard/owner');
-        else navigate('/');
-      }, 1000);
-    } catch (parseErr) {
-      console.error('Parse user error:', parseErr);
-      setStatus('เกิดข้อผิดพลาด กรุณาลองใหม่');
+      const res = await api.post('/api/auth/line/exchange', { code, verifier: getLineVerifier() });
+      clearLineVerifier();
+      login(res.data.token, res.data.user);
+      setStatus(`ยินดีต้อนรับ ${res.data.user.name}! กำลังนำคุณไปยังหน้าหลัก...`);
+      goHome(res.data.user.role);
+    };
+
+    run().catch((err) => {
+      setStatus(err.response?.data?.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
       setTimeout(() => navigate('/login'), 2500);
-    }
+    });
   }, []);
 
   return (

@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import { todayBangkok } from '../utils/date';
 
 export default function ShopDetail() {
   const { id } = useParams();
@@ -70,7 +71,7 @@ export default function ShopDetail() {
     }
   };
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayBangkok();
 
   if (loading) return <div className="spinner" />;
   if (!shop) return <div className="container page"><div className="alert alert-error">{error}</div></div>;

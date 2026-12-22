@@ -1,0 +1,6 @@
+# Local database backups contain real personal data - never commit
+backups/
+
+.env
+.env.local
+node_modules/

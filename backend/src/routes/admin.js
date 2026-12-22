@@ -9,6 +9,16 @@ const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
 const { uploadShopImage } = require('../middleware/upload');
 const { SHOP_CATEGORIES } = require('../constants/shopCategories');
+const { checkShopInput } = require('../utils/shopInput');
+const { isId, sqlFutureSlot, sendError } = require('../utils/validate');
+
+for (const name of ['id', 'shopId']) {
+  router.param(name, (req, res, next, value) =>
+    isId(value) ? next() : res.status(404).json({ message: 'ไม่พบข้อมูล' }));
+}
+
+// การจองที่ยังไม่ยกเลิกและยังไม่ถึงเวลา ใช้กันการลบผู้ใช้/ร้านที่ยังมีนัดค้าง
+const UPCOMING = `b.status IN ('pending', 'confirmed') AND ${sqlFutureSlot('ts')}`;
 
 // ทุก route ในไฟล์นี้ต้องเป็น admin เท่านั้น
 router.use(authMiddleware);
@@ -22,9 +32,10 @@ router.get('/stats', async (req, res) => {
     const usersStats = await pool.query(`
       SELECT role, COUNT(*) as count
       FROM users
+      WHERE deleted_at IS NULL
       GROUP BY role
     `);
-    const shopsCount = await pool.query('SELECT COUNT(*) FROM shops WHERE is_active = true');
+    const shopsCount = await pool.query('SELECT COUNT(*) FROM shops WHERE is_active = true AND deleted_at IS NULL');
     const bookingsStats = await pool.query(`
       SELECT status, COUNT(*) as count
       FROM bookings
@@ -55,7 +66,7 @@ router.get('/stats', async (req, res) => {
 router.get('/users', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, email, name, role, phone, created_at FROM users ORDER BY created_at DESC'
+      'SELECT id, email, name, role, phone, created_at FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC'
     );
     res.json({ users: result.rows });
   } catch (err) {
@@ -76,6 +87,12 @@ router.put('/users/:id', async (req, res) => {
     if (parseInt(id) === req.user.id) {
       return res.status(400).json({ message: 'ไม่สามารถแก้ไขบัญชีตัวเองได้' });
     }
+    if (role && !['admin', 'owner', 'customer'].includes(role)) {
+      return res.status(400).json({ message: 'บทบาทไม่ถูกต้อง' });
+    }
+    if ([name, email, phone].some((v) => v && typeof v !== 'string')) {
+      return res.status(400).json({ message: 'ข้อมูลไม่ถูกต้อง' });
+    }
 
     const updates = [];
     const params = [];
@@ -92,7 +109,7 @@ router.put('/users/:id', async (req, res) => {
 
     params.push(id);
     const result = await pool.query(
-      `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount} RETURNING id, email, name, role, phone`,
+      `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount} AND deleted_at IS NULL RETURNING id, email, name, role, phone`,
       params
     );
 
@@ -102,8 +119,8 @@ router.put('/users/:id', async (req, res) => {
 
     res.json({ message: 'แก้ไขข้อมูลสำเร็จ', user: result.rows[0] });
   } catch (err) {
-    console.error('Admin update user error:', err);
-    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+    if (err.code === '23505') return res.status(409).json({ message: 'อีเมลนี้ถูกใช้งานแล้ว' });
+    sendError(res, err, 'Admin update user error:');
   }
 });
 
@@ -112,18 +129,49 @@ router.put('/users/:id', async (req, res) => {
 // DELETE /api/admin/users/:id - ลบผู้ใช้
 // ===================================================
 router.delete('/users/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
+  if (parseInt(id) === req.user.id) {
+    return res.status(400).json({ message: 'ไม่สามารถลบบัญชีตัวเองได้' });
+  }
 
-    if (parseInt(id) === req.user.id) {
-      return res.status(400).json({ message: 'ไม่สามารถลบบัญชีตัวเองได้' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const user = await client.query('SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
+    if (!user.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'ไม่พบผู้ใช้นี้' });
     }
 
-    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    const related = await client.query(
+      `SELECT COUNT(*)::int AS history, COUNT(*) FILTER (WHERE ${UPCOMING})::int AS upcoming
+       FROM bookings b
+       JOIN shops s ON s.id = b.shop_id
+       JOIN time_slots ts ON ts.id = b.slot_id
+       WHERE b.customer_id = $1 OR s.owner_id = $1`,
+      [id]
+    );
+    const { history, upcoming } = related.rows[0];
+    if (upcoming > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: `ผู้ใช้นี้ยังมีนัดที่กำลังจะถึง ${upcoming} รายการ กรุณายกเลิกก่อน` });
+    }
+
+    if (history > 0) {
+      // มีประวัติ: ปิดบัญชีแต่เก็บข้อมูลไว้
+      await client.query('UPDATE users SET deleted_at = NOW(), token_version = token_version + 1 WHERE id = $1', [id]);
+      await client.query('UPDATE shops SET deleted_at = NOW(), is_active = false WHERE owner_id = $1 AND deleted_at IS NULL', [id]);
+    } else {
+      await client.query('DELETE FROM notifications WHERE user_id = $1', [id]);
+      await client.query('DELETE FROM users WHERE id = $1', [id]); // ร้านและช่วงเวลาถูกลบตาม (ไม่มีการจอง)
+    }
+    await client.query('COMMIT');
     res.json({ message: 'ลบผู้ใช้สำเร็จ' });
   } catch (err) {
-    console.error('Admin delete user error:', err);
-    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+    await client.query('ROLLBACK');
+    sendError(res, err, 'Admin delete user error:');
+  } finally {
+    client.release();
   }
 });
 
@@ -137,6 +185,7 @@ router.get('/shops', async (req, res) => {
       SELECT s.*, u.name as owner_name, u.email as owner_email
       FROM shops s
       JOIN users u ON s.owner_id = u.id
+      WHERE s.deleted_at IS NULL
       ORDER BY s.created_at DESC
     `);
     res.json({ shops: result.rows });
@@ -157,6 +206,9 @@ router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => {
             line_contact_url, line_id, contact_phone, contact_note } = req.body;
     const image_url = req.file ? req.file.path : undefined;
 
+    const problem = checkShopInput(req.body);
+    if (problem) return res.status(400).json({ message: problem });
+
     if (category && !SHOP_CATEGORIES.includes(category)) {
       return res.status(400).json({
         message: `ประเภทร้านไม่ถูกต้อง กรุณาเลือกจาก: ${SHOP_CATEGORIES.join(', ')}`
@@ -174,7 +226,7 @@ router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => {
     if (name)        { updates.push(`name = $${paramCount++}`);        params.push(name); }
     if (description !== undefined) { updates.push(`description = $${paramCount++}`); params.push(description); }
     if (category)    { updates.push(`category = $${paramCount++}`);    params.push(category); }
-    if (price !== undefined)       { updates.push(`price = $${paramCount++}`);       params.push(price); }
+    if (price !== undefined)       { updates.push(`price = $${paramCount++}`);       params.push(price || 0); }
     if (bank_name !== undefined)   { updates.push(`bank_name = $${paramCount++}`);   params.push(bank_name); }
     if (bank_account !== undefined){ updates.push(`bank_account = $${paramCount++}`);params.push(bank_account); }
     if (bank_account_name !== undefined) { updates.push(`bank_account_name = $${paramCount++}`); params.push(bank_account_name); }
@@ -190,7 +242,7 @@ router.put('/shops/:id', uploadShopImage.single('image'), async (req, res) => {
 
     params.push(id);
     const result = await pool.query(
-      `UPDATE shops SET ${updates.join(', ')} WHERE id = $${paramCount} RETURNING *`,
+      `UPDATE shops SET ${updates.join(', ')} WHERE id = $${paramCount} AND deleted_at IS NULL RETURNING *`,
       params
     );
 
@@ -213,7 +265,7 @@ router.patch('/shops/:id/toggle', async (req, res) => {
   try {
     const { id } = req.params;
     await pool.query(
-      'UPDATE shops SET is_active = NOT is_active WHERE id = $1',
+      'UPDATE shops SET is_active = NOT is_active WHERE id = $1 AND deleted_at IS NULL',
       [id]
     );
     res.json({ message: 'เปลี่ยนสถานะร้านสำเร็จ' });
@@ -228,13 +280,34 @@ router.patch('/shops/:id/toggle', async (req, res) => {
 // DELETE /api/admin/shops/:id - ลบร้าน
 // ===================================================
 router.delete('/shops/:id', async (req, res) => {
+  const { id } = req.params;
+  const client = await pool.connect();
   try {
-    const { id } = req.params;
-    await pool.query('DELETE FROM shops WHERE id = $1', [id]);
+    await client.query('BEGIN');
+    await client.query('SELECT id FROM shops WHERE id = $1 FOR UPDATE', [id]);
+    const related = await client.query(
+      `SELECT COUNT(*)::int AS history, COUNT(*) FILTER (WHERE ${UPCOMING})::int AS upcoming
+       FROM bookings b JOIN time_slots ts ON ts.id = b.slot_id
+       WHERE b.shop_id = $1`,
+      [id]
+    );
+    const { history, upcoming } = related.rows[0];
+    if (upcoming > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: `ร้านนี้ยังมีนัดที่กำลังจะถึง ${upcoming} รายการ กรุณายกเลิกก่อน` });
+    }
+    // มีประวัติการจอง: ซ่อนร้านแทนการลบ
+    await client.query(
+      history > 0 ? 'UPDATE shops SET deleted_at = NOW(), is_active = false WHERE id = $1' : 'DELETE FROM shops WHERE id = $1',
+      [id]
+    );
+    await client.query('COMMIT');
     res.json({ message: 'ลบร้านสำเร็จ' });
   } catch (err) {
-    console.error('Admin delete shop error:', err);
-    res.status(500).json({ message: 'เกิดข้อผิดพลาด' });
+    await client.query('ROLLBACK');
+    sendError(res, err, 'Admin delete shop error:');
+  } finally {
+    client.release();
   }
 });
 
@@ -298,9 +371,9 @@ router.get('/slots/:shopId', async (req, res) => {
   try {
     const { shopId } = req.params;
     const result = await pool.query(
-      `SELECT * FROM time_slots
-       WHERE shop_id = $1 AND is_booked = false AND date >= CURRENT_DATE
-       ORDER BY date, start_time`,
+      `SELECT ts.* FROM time_slots ts
+       WHERE ts.shop_id = $1 AND ts.is_booked = false AND ts.deleted_at IS NULL AND ${sqlFutureSlot('ts')}
+       ORDER BY ts.date, ts.start_time`,
       [shopId]
     );
     res.json({ slots: result.rows });

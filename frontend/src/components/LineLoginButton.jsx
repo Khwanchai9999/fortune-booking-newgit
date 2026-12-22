@@ -2,14 +2,12 @@
 // components/LineLoginButton.jsx
 // ===================================================
 
-export default function LineLoginButton({ style = {} }) {
-  const handleLineLogin = () => {
-    window.location.href = 'https://fortune-booking-backend.onrender.com/api/auth/line/login';
-  };
+import { startLineLogin } from '../api/line';
 
+export default function LineLoginButton({ style = {} }) {
   return (
     <button
-      onClick={handleLineLogin}
+      onClick={startLineLogin}
       style={{
         width: '100%',
         padding: '0.75rem 1rem',

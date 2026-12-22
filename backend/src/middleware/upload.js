@@ -1,5 +1,4 @@
 const cloudinary = require('cloudinary').v2;
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const multer = require('multer');
 
 // เชื่อมต่อ Cloudinary ด้วยค่าจาก .env
@@ -9,40 +8,50 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// Storage สำหรับรูปร้านค้า
-const shopStorage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: 'fortune-booking/shops',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-    transformation: [{ width: 800, height: 600, crop: 'limit' }],
+// storage engine ของ multer ที่ส่งไฟล์ขึ้น Cloudinary โดยตรง
+const cloudinaryStorage = (params) => ({
+  _handleFile(req, file, cb) {
+    const stream = cloudinary.uploader.upload_stream(params, (err, result) => {
+      if (err) return cb(new Error('อัปโหลดไฟล์ไม่สำเร็จ'));
+      cb(null, { path: result.secure_url, filename: result.public_id });
+    });
+    file.stream.pipe(stream);
   },
+  _removeFile(req, file, cb) {
+    cloudinary.uploader.destroy(file.filename, () => cb(null));
+  },
+});
+
+// Storage สำหรับรูปร้านค้า
+const shopStorage = cloudinaryStorage({
+  folder: 'fortune-booking/shops',
+  allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+  transformation: [{ width: 800, height: 600, crop: 'limit' }],
 });
 
 // Storage สำหรับสลิปโอนเงิน
-const slipStorage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: 'fortune-booking/slips',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
-  },
+const slipStorage = cloudinaryStorage({
+  folder: 'fortune-booking/slips',
+  allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
 });
+
+const fileError = (message) => Object.assign(new Error(message), { status: 400 });
 
 // Filter: รับเฉพาะไฟล์รูปภาพ
 const imageFilter = (req, file, cb) => {
-  if (file.mimetype.startsWith('image/')) {
+  if (['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น'), false);
+    cb(fileError('กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น'), false);
   }
 };
 
 // Filter: รับรูปภาพและ PDF (สำหรับสลิป)
 const slipFilter = (req, file, cb) => {
-  if (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf') {
+  if (['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('กรุณาอัปโหลดไฟล์รูปภาพหรือ PDF เท่านั้น'), false);
+    cb(fileError('กรุณาอัปโหลดไฟล์รูปภาพหรือ PDF เท่านั้น'), false);
   }
 };
 

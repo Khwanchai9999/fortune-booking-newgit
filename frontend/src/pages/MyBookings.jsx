@@ -7,6 +7,8 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { startLineLink } from '../api/line';
+import { TIME_ZONE } from '../utils/date';
 
 const STATUS_LABELS = {
   pending:   { label: 'รอยืนยัน',   class: 'badge-pending' },
@@ -17,6 +19,7 @@ const STATUS_LABELS = {
 
 const PAYMENT_LABELS = {
   pending:  { label: 'รอชำระ',      class: 'badge-pending' },
+  reviewing: { label: 'รอตรวจสลิป', class: 'badge-pending' },
   paid:     { label: 'ชำระแล้ว',    class: 'badge-paid' },
   failed:   { label: 'ล้มเหลว',     class: 'badge-failed' },
   refunded: { label: 'คืนเงินแล้ว', class: 'badge-refunded' },
@@ -46,7 +49,7 @@ export default function MyBookings() {
 
   // ยกเลิกการจอง
   const handleCancel = async (booking) => {
-    const dateStr = new Date(booking.date).toLocaleDateString('th-TH', {
+    const dateStr = new Date(booking.date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE,
       weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
     });
     const timeStr = `${booking.start_time?.slice(0,5)} - ${booking.end_time?.slice(0,5)} น.`;
@@ -96,13 +99,14 @@ export default function MyBookings() {
               คุณยังไม่ได้เชื่อมบัญชี LINE — จะ<strong>ไม่ได้รับแจ้งเตือน</strong>ก่อนถึงเวลานัด
             </span>
           </div>
-          <Link
-            to="/login"
+          <button
+            type="button"
+            onClick={startLineLink}
             className="btn btn-gold"
             style={{ padding: '0.35rem 1rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
           >
             เชื่อม LINE
-          </Link>
+          </button>
         </div>
       )}
 
@@ -179,7 +183,7 @@ function RescheduleModal({ booking, onClose, onSuccess }) {
     }
 
     const slot = availableSlots.find(s => Number(s.id) === Number(selectedSlotId));
-    const dateStr = slot ? new Date(slot.date).toLocaleDateString('th-TH', {
+    const dateStr = slot ? new Date(slot.date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE,
       weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
     }) : '';
     const timeStr = slot ? `${slot.start_time?.slice(0,5)} - ${slot.end_time?.slice(0,5)} น.` : '';
@@ -259,7 +263,7 @@ function RescheduleModal({ booking, onClose, onSuccess }) {
           fontSize: '0.82rem', color: '#a08050',
         }}>
           <strong style={{ color: '#f0e6cc' }}>นัดเดิม:</strong>{' '}
-          {new Date(booking.date).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}{' '}
+          {new Date(booking.date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}{' '}
           เวลา {booking.start_time?.slice(0,5)} - {booking.end_time?.slice(0,5)} น.
         </div>
 
@@ -289,7 +293,7 @@ function RescheduleModal({ booking, onClose, onSuccess }) {
                     color: '#f5d48e', fontSize: '0.82rem', fontWeight: '600',
                     marginBottom: '0.4rem',
                   }}>
-                    📅 {new Date(date).toLocaleDateString('th-TH', {
+                    📅 {new Date(date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE,
                       weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
                     })}
                   </p>
@@ -364,7 +368,7 @@ function RescheduleModal({ booking, onClose, onSuccess }) {
 function ContactInfo({ booking }) {
   const [copied, setCopied] = useState(false);
 
-  const copyText = `สวัสดีครับ/ค่ะ ผม/หนู ${booking.customer_name || ''} จองคิว #${booking.id} วันที่ ${new Date(booking.date).toLocaleDateString('th-TH')} เวลา ${booking.start_time?.slice(0,5)} น. ครับ/ค่ะ`;
+  const copyText = `สวัสดีครับ/ค่ะ ผม/หนู ${booking.customer_name || ''} จองคิว #${booking.id} วันที่ ${new Date(booking.date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE })} เวลา ${booking.start_time?.slice(0,5)} น. ครับ/ค่ะ`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(copyText).then(() => {
@@ -446,7 +450,7 @@ function BookingCard({ booking, onCancel, canceling, onReschedule }) {
 
           <div style={{ display: 'grid', gap: '0.3rem', marginTop: '0.8rem' }}>
             <span style={{ color: '#f0e6cc', fontSize: '0.9rem' }}>
-              📅 {new Date(booking.date).toLocaleDateString('th-TH', {
+              📅 {new Date(booking.date).toLocaleDateString('th-TH', { timeZone: TIME_ZONE,
                 weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
               })}
             </span>

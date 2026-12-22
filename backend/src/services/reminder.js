@@ -48,6 +48,7 @@ const sendCustomerReminders = async () => {
     JOIN shops s       ON b.shop_id = s.id
     WHERE
       b.customer_reminder_sent = false
+      AND u.deleted_at IS NULL
       AND b.status = 'confirmed'
       AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok' > NOW()
       AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
@@ -101,6 +102,7 @@ const sendOwnerReminders = async () => {
     JOIN users u_customer ON b.customer_id = u_customer.id
     WHERE
       b.owner_reminder_sent = false
+      AND u_owner.deleted_at IS NULL
       AND b.status = 'confirmed'
       AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok' > Now()
       AND (ts.date::date + ts.start_time::time) AT TIME ZONE 'Asia/Bangkok'
@@ -156,6 +158,7 @@ const sendArrivalNotifications = async () => {
     JOIN shops s       ON b.shop_id = s.id
     WHERE
       b.arrival_notification_sent = false
+      AND u.deleted_at IS NULL
       AND b.status = 'confirmed'
       AND (ts.date::date + ts.start_time::time)
           <= (NOW() AT TIME ZONE 'Asia/Bangkok')::timestamp
@@ -198,4 +201,4 @@ const sendArrivalNotifications = async () => {
   }
 };
 
-module.exports = { startReminderJob };
+module.exports = { startReminderJob, sendCustomerReminders, sendOwnerReminders, sendArrivalNotifications };

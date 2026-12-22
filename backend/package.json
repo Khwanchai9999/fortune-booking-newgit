@@ -5,25 +5,30 @@
   "main": "src/app.js",
   "scripts": {
     "start": "node src/app.js",
-    "dev": "nodemon src/app.js"
+    "dev": "nodemon src/app.js",
+    "migrate": "node src/db/migrate.js",
+    "import-legacy": "node scripts/import-legacy.js",
+    "set-password": "node scripts/set-password.js",
+    "test": "node --test --test-concurrency=1 test/api.test.js"
   },
   "dependencies": {
     "axios": "^1.13.6",
-    "bcrypt": "^5.1.1",
-    "cloudinary": "^1.41.3",
+    "bcrypt": "^6.0.0",
+    "cloudinary": "^2.12.0",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
     "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^1.4.5-lts.1",
-    "multer-storage-cloudinary": "^4.0.0",
+    "multer": "^2.5.0",
     "node-cron": "^4.2.1",
-    "nodemailer": "^8.0.3",
     "pg": "^8.11.3"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"
+  },
+  "overrides": {
+    "qs": "^6.16.3"
   }
 }

@@ -6,6 +6,10 @@
 const router = require('express').Router();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
+const { isId } = require('../utils/validate');
+
+router.param('id', (req, res, next, value) =>
+  isId(value) ? next() : res.status(404).json({ message: 'ไม่พบข้อมูล' }));
 
 
 // ===================================================

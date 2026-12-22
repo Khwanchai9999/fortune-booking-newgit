@@ -8,6 +8,8 @@ import { useState, useEffect } from 'react';
 import api from '../../api/axios';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
+import { startLineLink } from '../../api/line';
+import { todayBangkok, TIME_ZONE } from '../../utils/date';
 
 export default function AdminDashboard() {
   const { user, login } = useAuth();
@@ -332,10 +334,7 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleConnectLine = () => {
-    const token = localStorage.getItem('token');
-    window.location.href = `https://fortune-booking-backend.onrender.com/api/auth/line/link?_token=${token}`;
-  };
+  const handleConnectLine = () => startLineLink();
 
   const handleDisconnectLine = async () => {
     if (!confirm('ยืนยันยกเลิกการเชื่อม LINE? คุณจะไม่ได้รับแจ้งเตือนทาง LINE อีกต่อไป')) return;
@@ -711,7 +710,7 @@ export default function AdminDashboard() {
                   {user.role}
                 </span>
                 <span style={{ color: '#555', fontSize: '0.75rem' }}>
-                  {new Date(user.created_at).toLocaleDateString('th-TH')}
+                  {new Date(user.created_at).toLocaleDateString('th-TH', { timeZone: TIME_ZONE })}
                 </span>
                 <button onClick={() => handleOpenEditUser(user)}
                   className="btn btn-gold" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
@@ -908,7 +907,7 @@ export default function AdminDashboard() {
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label" style={{ fontSize: '0.8rem' }}>วันที่</label>
                   <input type="date" className="form-input"
-                    min={new Date().toISOString().split('T')[0]}
+                    min={todayBangkok()}
                     value={slotForm.date}
                     onChange={(e) => setSlotForm(p => ({ ...p, date: e.target.value }))}
                     required />
