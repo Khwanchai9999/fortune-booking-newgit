@@ -9,7 +9,7 @@ const { connectionOptions } = require('./config');
 
 const pool = new Pool({
   ...connectionOptions(process.env.DATABASE_URL),
-  max: 10,                        // connection สูงสุด 10 เส้น
+  max: 5,                         // server ตัวเดียว 5 เส้นพอ และไม่กินโควตา Neon
   idleTimeoutMillis: 30000,       // ปิด connection ที่ไม่ใช้งานหลัง 30 วิ
   connectionTimeoutMillis: 15000, // เผื่อเวลาให้ Neon ตื่นจาก scale-to-zero
   keepAlive: true,

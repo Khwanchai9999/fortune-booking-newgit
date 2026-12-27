@@ -11,9 +11,10 @@ const slot = async (shopId, date, start, end, token = t.owner1) =>
   api('POST', '/api/slots', { token, body: { shop_id: shopId, date, start_time: start, end_time: end } });
 const book = (slotId, token = t.cust1, shopId = 1) =>
   api('POST', '/api/bookings', { token, body: { shop_id: shopId, slot_id: slotId } });
-const file = (field, type = 'image/png') => {
+const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('test-image')]);
+const file = (field, type = 'image/png', content = PNG) => {
   const form = new FormData();
-  form.append(field, new Blob([Buffer.from('fake-image')], { type }), 'x.png');
+  form.append(field, new Blob([content], { type }), 'x.png');
   return form;
 };
 
@@ -136,7 +137,9 @@ test('booking: เลื่อนนัดรีเซ็ตการแจ้�
 
 test('payment: บัตรจำลองปิดอยู่ และลูกค้ายืนยันการจ่ายเองไม่ได้', async () => {
   const id = (await slot(1, day(14), '10:00', '11:00')).data.slot.id;
-  t.payBooking = (await book(id)).data.booking.id;
+  const booked = await book(id);
+  assert.equal(booked.data.bank.bank_account, '000-TEST', 'ลูกค้าได้เลขบัญชีหลังจอง');
+  t.payBooking = booked.data.booking.id;
   const card = { card_number: '4242424242424242', card_name: 'T', expiry: '12/30', cvv: '123' };
   assert.equal((await api('POST', `/api/payments/${t.payBooking}/card`, { token: t.cust1, body: card })).status, 403);
   t.payId = (await db.query('SELECT id FROM payments WHERE booking_id = $1', [t.payBooking])).rows[0].id;
@@ -151,6 +154,11 @@ test('payment: แนบสลิป → ปฏิเสธ → แนบให�
   assert.equal((await upload(t.cust2)).status, 403);
   assert.equal(uploads(), before, 'ไม่อัปโหลดไฟล์ก่อนตรวจสิทธิ์');
   assert.equal((await api('POST', `/api/payments/${t.payBooking}/slip`, { token: t.cust1, form: file('slip', 'text/html') })).status, 400);
+  const fake = await api('POST', `/api/payments/${t.payBooking}/slip`, { token: t.cust1, form: file('slip', 'image/png', Buffer.from('<script>alert(1)</script>')) });
+  assert.equal(fake.status, 400, 'ไฟล์ปลอมนามสกุล');
+  const big = await api('POST', `/api/payments/${t.payBooking}/slip`, { token: t.cust1, form: file('slip', 'image/png', Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)])) });
+  assert.equal(big.status, 400, 'เกิน 5MB');
+  assert.equal(uploads(), before, 'ไฟล์ที่ไม่ผ่านต้องไม่ถูกอัปโหลด');
   assert.equal((await upload(t.cust1)).status, 200);
   assert.equal((await api('PATCH', `/api/payments/${t.payId}/approve`, { token: t.owner2 })).status, 403);
   assert.equal((await api('PATCH', `/api/payments/${t.payId}/reject`, { token: t.owner2, body: {} })).status, 403);
@@ -159,6 +167,33 @@ test('payment: แนบสลิป → ปฏิเสธ → แนบให�
   assert.equal((await upload(t.cust1)).status, 200);
   assert.equal((await api('PATCH', `/api/payments/${t.payId}/approve`, { token: t.owner1 })).status, 200);
   assert.equal((await upload(t.cust1)).status, 400, 'จ่ายแล้วส่งสลิปซ้ำไม่ได้');
+  // สลิปดูได้เฉพาะลูกค้าที่จ่าย เจ้าของร้านนั้น และแอดมิน
+  const slip = (token) => api('GET', `/api/payments/${t.payId}/slip`, { token });
+  for (const who of ['cust1', 'owner1', 'admin']) {
+    const res = await slip(t[who]);
+    assert.equal(res.status, 200, who);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.match(res.data, /^\/slip-file\/authenticated\/fortune-booking\/slips\//);
+  }
+  for (const who of ['cust2', 'owner2']) assert.equal((await slip(t[who])).status, 404, who);
+  assert.equal((await slip()).status, 401);
+  assert.match(server.getLog(), /MOCK_UPLOAD fortune-booking\/slips authenticated/);
+  // ไม่มี API ไหนส่งที่อยู่ไฟล์สลิปออกมา
+  for (const [url, who] of [['/api/bookings/my', 'cust1'], ['/api/bookings/shop/1', 'owner1'], ['/api/admin/bookings', 'admin'],
+    ['/api/admin/payments', 'admin'], [`/api/payments/booking/${t.payBooking}`, 'cust1']]) {
+    const res = await api('GET', url, { token: t[who] });
+    assert.equal(res.status, 200, url);
+    const text = JSON.stringify(res.data);
+    assert.ok(text.includes('"has_slip":true') && !text.includes('slip_url') && !text.includes('cld-auth'), url);
+  }
+  // สลิปเดิม (URL สาธารณะ) ดูผ่าน API ได้ระหว่างรอย้าย ส่วน URL โดเมนอื่นต้องไม่ถูกดึง
+  const setUrl = (v) => db.query('UPDATE payments SET slip_url = $1 WHERE id = $2', [v, t.payId]);
+  await setUrl('https://res.cloudinary.com/demo/image/upload/v1/fortune-booking/slips/old1.jpg');
+  assert.match((await slip(t.cust1)).data, /slip-file\/upload\/fortune-booking\/slips\/old1\.jpg/);
+  await setUrl('https://evil.example/fortune-booking/slips/x.jpg');
+  assert.equal((await slip(t.cust1)).status, 404);
+
   const view = await api('GET', `/api/payments/booking/${t.payBooking}`, { token: t.cust1 });
   assert.equal(view.data.payment.status, 'paid');
   assert.equal((await api('GET', `/api/payments/booking/${t.payBooking}`, { token: t.cust2 })).status, 403);
@@ -178,7 +213,7 @@ test('shops: สร้าง/แก้, ข้ามร้านไม่ได�
   const list = await api('GET', '/api/shops');
   assert.ok(list.data.shops.length >= 3);
   assert.ok(list.data.shops.every((s) => !('bank_account' in s)));
-  assert.equal((await api('GET', '/api/shops/1')).data.shop.bank_account, '000-TEST');
+  assert.ok(!('bank_account' in (await api('GET', '/api/shops/1')).data.shop), 'หน้าร้านสาธารณะไม่มีเลขบัญชี');
   assert.equal((await api('GET', "/api/shops/1%20OR%201=1")).status, 404);
   assert.equal((await api('GET', "/api/shops?category=' OR '1'='1")).data.shops.length, 0);
 });
@@ -248,6 +283,7 @@ test('LINE: ล็อกอินต้องมี verifier ของเบร�
   assert.equal(ok.status, 200);
   assert.equal(ok.data.user.role, 'customer');
   assert.equal((await api('POST', '/api/auth/line/exchange', { body: { code, verifier } })).status, 400, 'ใช้ซ้ำไม่ได้');
+  assert.equal((await api('PUT', '/api/auth/line', { token: ok.data.token, body: { line_user_id: null } })).status, 400, 'บัญชีที่มีแต่ LINE ยกเลิกการเชื่อมไม่ได้');
   const inApp = await api('GET', '/api/auth/line/login', { headers: { 'User-Agent': 'Line/14.0' } });
   assert.match(inApp.data, /openExternalBrowser=1/);
 });
@@ -282,7 +318,8 @@ test('reminder: ส่งครั้งเดียว และไม่ส่
   await make(day(-3), '10:00'); // นัดเก่าจากข้อมูลที่ย้ายมา
   const pushes = () => mock.calls.filter((c) => c.url === '/v2/bot/message/push' && c.body.includes('U-remind')).length;
   const run = async () => { await reminders.sendCustomerReminders(); await reminders.sendArrivalNotifications(); };
-  await run();
+  // สอง server ทำงานพร้อมกัน (เช่นช่วง redeploy) ต้องส่งครั้งเดียว
+  await Promise.all([run(), run(), run()]);
   assert.equal(pushes(), 1);
   await run();
   assert.equal(pushes(), 1);
@@ -305,4 +342,18 @@ test('server ไม่เริ่มถ้า JWT_SECRET อ่อน และ
   const weak = await startServer(mock.url, { JWT_SECRET: 'short' });
   assert.match(weak.getLog(), /JWT_SECRET/);
   weak.stop();
+});
+
+test('server: healthz, JSON เสียไม่หลุดเนื้อหา, ฐานข้อมูลล่มแล้ว server ไม่ล้ม', async () => {
+  assert.equal((await api('GET', '/healthz')).status, 200);
+  const bad = await fetch(`${server.base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"password":"hunter2-secret"' });
+  assert.equal(bad.status, 400);
+  assert.ok(!server.getLog().includes('hunter2-secret'));
+
+  const down = await startServer(mock.url, { DATABASE_URL: 'postgresql://x:x@127.0.0.1:1/none' });
+  const token = jwt.sign({ id: 1, tv: 0 }, testEnv('').JWT_SECRET);
+  assert.equal((await down.api('GET', '/api/shops')).status, 500);
+  assert.equal((await down.api('GET', '/api/auth/me', { token })).status, 500);
+  assert.equal((await down.api('GET', '/healthz')).status, 200, 'ยังทำงานอยู่');
+  down.stop();
 });

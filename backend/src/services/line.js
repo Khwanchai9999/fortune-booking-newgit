@@ -22,7 +22,7 @@ const sendLineMessage = async (lineUserId, message) => {
         },
       }
     );
-    console.log('✅ ส่ง LINE สำเร็จ →', lineUserId.slice(0, 8) + '...');
+    console.log('✅ ส่ง LINE สำเร็จ');
   } catch (err) {
     console.error('❌ ส่ง LINE ไม่สำเร็จ:', err.response?.data || err.message);
   }

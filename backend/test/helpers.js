@@ -44,6 +44,7 @@ async function startMock() {
     req.on('end', () => {
       calls.push({ url: req.url, body, headers: req.headers });
       res.setHeader('Content-Type', 'application/json');
+      if (req.url.startsWith('/slip-file/')) return res.end(req.url);
       if (req.url === '/oauth2/v2.1/token') {
         return res.end(JSON.stringify({ access_token: new URLSearchParams(body).get('code') }));
       }
@@ -87,7 +88,7 @@ async function startServer(mockUrl, extra) {
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 100 && child.exitCode === null; i++) { // หยุดรอถ้า server ปิดตัวเอง
     try { await fetch(base); break; } catch { await new Promise((r) => setTimeout(r, 200)); }
   }
 

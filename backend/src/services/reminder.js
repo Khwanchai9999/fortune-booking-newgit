@@ -49,6 +49,15 @@ const findNextDue = async () => {
   return result.rows[0].due;
 };
 
+// ทำเครื่องหมายว่าส่งแล้ว "ก่อน" ส่งจริง ถ้า server รีสตาร์ตกลางทางหรือมีสองตัวทำงานพร้อมกัน
+// ข้อความจะไม่ถูกส่งซ้ำ (แลกกับโอกาสพลาดหนึ่งข้อความ ซึ่งดีกว่ารบกวนลูกค้า)
+const claim = async (bookingId, column) => {
+  const result = await pool.query(
+    `UPDATE bookings SET ${column} = true WHERE id = $1 AND ${column} = false`, [bookingId]
+  );
+  return result.rowCount === 1;
+};
+
 // คืน true เมื่อรอบนี้ได้ตรวจฐานข้อมูลจริง
 const runDueReminders = async (now = Date.now()) => {
   if (now < nextCheckAt) return false;
@@ -103,6 +112,7 @@ const sendCustomerReminders = async () => {
   `);
 
   for (const row of result.rows) {
+    if (!await claim(row.booking_id, 'customer_reminder_sent')) continue;
     const timeLabel = minutesToLabel(row.customer_reminder_minutes);
 
     if (row.line_user_id) {
@@ -118,12 +128,7 @@ const sendCustomerReminders = async () => {
        `⏰ อีก ${timeLabel} มีนัดดูดวงที่ร้าน "${row.shop_name}" เวลา ${String(row.start_time).slice(0,5)} น.`]
     );
 
-    await pool.query(
-      'UPDATE bookings SET customer_reminder_sent = true WHERE id = $1',
-      [row.booking_id]
-    );
-
-    console.log(`✅ [Customer Reminder] ${row.customer_name} → ${row.shop_name}`);
+    console.log(`✅ [Customer Reminder] booking ${row.booking_id}`);
   }
 };
 
@@ -157,6 +162,7 @@ const sendOwnerReminders = async () => {
   `);
 
   for (const row of result.rows) {
+    if (!await claim(row.booking_id, 'owner_reminder_sent')) continue;
     const timeLabel = minutesToLabel(row.owner_reminder_minutes);
 
     if (row.owner_line_id) {
@@ -172,12 +178,7 @@ const sendOwnerReminders = async () => {
        `🏪 อีก ${timeLabel} มีลูกค้า "${row.customer_name}" มานัดเวลา ${String(row.start_time).slice(0,5)} น.`]
     );
 
-    await pool.query(
-      'UPDATE bookings SET owner_reminder_sent = true WHERE id = $1',
-      [row.booking_id]
-    );
-
-    console.log(`✅ [Owner Reminder] ${row.owner_name} ← ${row.customer_name}`);
+    console.log(`✅ [Owner Reminder] booking ${row.booking_id}`);
   }
 };
 
@@ -214,6 +215,7 @@ const sendArrivalNotifications = async () => {
   `);
 
   for (const row of result.rows) {
+    if (!await claim(row.booking_id, 'arrival_notification_sent')) continue;
     // สร้างข้อความพร้อมข้อมูลติดต่อร้าน
     let contactInfo = '';
     if (row.line_contact_url) contactInfo += `\n💬 LINE ร้าน: ${row.line_contact_url}`;
@@ -239,12 +241,7 @@ const sendArrivalNotifications = async () => {
        `🔮 ถึงเวลานัดที่ร้าน "${row.shop_name}" แล้ว! เวลา ${String(row.start_time).slice(0,5)} น.`]
     );
 
-    await pool.query(
-      'UPDATE bookings SET arrival_notification_sent = true WHERE id = $1',
-      [row.booking_id]
-    );
-
-    console.log(`✅ [Arrival] ${row.customer_name} → ${row.shop_name}`);
+    console.log(`✅ [Arrival] booking ${row.booking_id}`);
   }
 };
 
