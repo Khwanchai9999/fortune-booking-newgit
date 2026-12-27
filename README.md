@@ -34,8 +34,7 @@ React + Vite (frontend) · Express (backend) · PostgreSQL บน Neon · LINE �
 | บริการ | ใช้ทำอะไร | ทำไมถึงใช้ |
 |---|---|---|
 | Vercel | หน้าเว็บ (React) | deploy อัตโนมัติเมื่อ push เข้า `main` |
-| Render | API (Express) | รันเป็น server ต่อเนื่อง จึงตั้งงานแจ้งเตือนที่เช็กเวลาทุกนาทีได้ |
-| UptimeRobot | บอทยิงเว็บเป็นระยะ | Render แบบฟรีจะหลับเมื่อไม่มีคนเรียก 15 นาที ถ้าหลับ การแจ้งเตือนจะไม่ทำงาน |
+| Render | API (Express) | รันเป็น server ต่อเนื่อง จึงตั้งงานแจ้งเตือนที่เช็กเวลาทุกนาทีได้ (แบบฟรีหลับเมื่อไม่มีคนเรียก 15 นาที) |
 | Neon | ฐานข้อมูล PostgreSQL | ใช้แทน Supabase ที่เต็ม และมีแพ็กเกจฟรี |
 | Cloudinary | รูปร้านและสลิป | ไฟล์บนเครื่อง Render แบบฟรีหายเมื่อรีสตาร์ต |
 | LINE | ล็อกอินและแจ้งเตือน | ลูกค้าใช้อยู่แล้ว ไม่ต้องลงแอปเพิ่ม |
@@ -43,6 +42,26 @@ React + Vite (frontend) · Express (backend) · PostgreSQL บน Neon · LINE �
 
 > **ประหยัดโควตา Neon:** งานแจ้งเตือนอ่านฐานข้อมูลเมื่อถึงเวลาแจ้งเตือนหรือมีข้อมูลเปลี่ยน
 > (อย่างน้อยชั่วโมงละครั้ง) ฐานข้อมูลจึงได้พักเมื่อไม่มีคนใช้งาน
+
+### ข้อจำกัดของแพ็กเกจฟรี
+
+- Render หลับเมื่อไม่มีคนใช้ เปิดครั้งแรกอาจรอประมาณ 1 นาที หน้าเว็บจะขึ้นข้อความบอก
+- ตอนที่ Render หลับ การเตือนก่อนถึงนัดจะไม่ทำงาน ถ้าจะเปิดบริการจริงและต้องเตือนตรงเวลา ต้องใช้ server ที่ไม่หลับ
+- `GET /healthz` ใช้ตรวจว่า server ทำงาน โดยไม่ปลุกฐานข้อมูล
+
+## ความปลอดภัยของสลิป
+
+- สลิปเก็บบน Cloudinary แบบ `authenticated` เปิดจาก URL ตรงๆ ไม่ได้
+- ดูได้ทาง `GET /api/payments/:id/slip` เฉพาะลูกค้าที่จ่าย เจ้าของร้านนั้น และแอดมิน
+- ตรวจชนิดไฟล์จากเนื้อไฟล์จริง ไม่เกิน 5MB
+- สลิปเก่าที่ยังเป็นสาธารณะ ย้ายด้วยคำสั่งนี้ (สำรองลง `backups/` ก่อน และย้อนกลับได้)
+
+```bash
+cd backend
+npm run secure-slips                      # ดูจำนวนอย่างเดียว
+npm run secure-slips -- --apply           # ย้ายจริง
+npm run secure-slips -- --rollback <dir>  # ย้อนกลับ
+```
 
 ## ย้ายจาก Supabase มา Neon
 
@@ -106,13 +125,25 @@ npm test                 # ใช้ฐาน fb_test และ LINE/อีเ�
 
 ## Deploy
 
-1. Backend (Render) ตั้ง `NODE_ENV=production`, `DATABASE_URL` (ของ Neon), `JWT_SECRET`, `FRONTEND_URL`, `LINE_CALLBACK_URL` และกุญแจบริการต่างๆ
-2. รัน `npm run migrate`
-3. เปิด `LINE_SEND_ENABLED`, `EMAIL_SEND_ENABLED`, `ENABLE_REMINDER_JOB`
-4. Frontend (Vercel) ตั้ง `VITE_API_URL` และตั้งให้ทุก path ชี้ไป `index.html`
-5. LINE Developers: ตั้ง Callback URL ให้ตรงกับ `LINE_CALLBACK_URL`
+push เข้า `main` แล้ว Render และ Vercel จะ deploy เอง
 
-ต้อง deploy backend และ frontend พร้อมกัน เพราะขั้นตอน LINE Login เปลี่ยนแล้ว
+**Render (backend)** root `backend`, build `npm install`, start `npm start`, health check `/healthz`
+
+| ตัวแปร | ค่า |
+|---|---|
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | connection string ของ Neon แบบ pooled |
+| `JWT_SECRET` | ค่าสุ่มยาวอย่างน้อย 32 ตัว |
+| `FRONTEND_URL` | `https://fortune-booking-newgit.vercel.app` |
+| `CORS_ORIGINS` | โดเมนหน้าเว็บที่อนุญาต คั่นด้วย `,` |
+| `LINE_CALLBACK_URL` | `https://fortune-booking-backend.onrender.com/api/auth/line/callback` (ต้องตรงกับใน LINE Developers) |
+| `LINE_*`, `CLOUDINARY_*`, `BREVO_*` | กุญแจของแต่ละบริการ |
+| `LINE_SEND_ENABLED`, `EMAIL_SEND_ENABLED`, `ENABLE_REMINDER_JOB` | `false` จนกว่าจะพร้อมส่งถึงลูกค้าจริง |
+
+**Vercel (frontend)** root `frontend`, ตั้ง `VITE_API_URL` เป็น URL ของ backend (ถ้าไม่ตั้ง build จะไม่ผ่าน)
+ถ้าเปลี่ยน URL ของ backend ให้แก้ `connect-src` ใน `frontend/vercel.json` ด้วย
+
+ถ้ามี migration ใหม่ ให้รัน `npm run migrate` ก่อน deploy
 
 ## ลิงก์บริการ
 
@@ -120,7 +151,7 @@ npm test                 # ใช้ฐาน fb_test และ LINE/อีเ�
 - **ฐานข้อมูล Supabase (เก่า):** https://supabase.com/dashboard/project/ugskjtkzjtcmhomeqvsv
 - **GitHub:** https://github.com/Khwanchai9999/fortune-booking-newgit
 - **Line OA:** https://manager.line.biz/account/@212onkds
-- **Web deploy Render:** https://dashboard.render.com/static/srv-d6kjmpua2pns7390mdvg
+- **หน้าเว็บ (Vercel):** https://fortune-booking-newgit.vercel.app
+- **API (Render):** https://fortune-booking-backend.onrender.com
 - **รูปบน Cloudinary:** https://console.cloudinary.com/app/c-0c41e7270c98bfe7ee2203d769618b/settings/billing/plans
-- **บอทยิงเว็บ:** https://dashboard.uptimerobot.com/monitors
 - **อีเมลรีเซ็ตรหัส (Brevo):** https://app.brevo.com/campaigns/listing
