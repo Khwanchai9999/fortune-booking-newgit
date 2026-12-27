@@ -30,8 +30,9 @@ export function AuthProvider({ children }) {
         localStorage.setItem('user', JSON.stringify(freshUser));
         setUser(freshUser);
       })
-      .catch(() => {
-        // token หมดอายุหรือ invalid → logout
+      .catch((err) => {
+        // ออกจากระบบเฉพาะเมื่อ token ใช้ไม่ได้จริง ถ้า server กำลังตื่นหรือเน็ตหลุดให้คงไว้
+        if (err.response?.status !== 401) return;
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         setUser(null);
