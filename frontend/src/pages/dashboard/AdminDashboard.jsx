@@ -7,6 +7,7 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
 import { openSlip } from '../../api/slip';
+import SlotFromDate from '../../components/SlotFromDate';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
 import { startLineLink } from '../../api/line';
@@ -62,7 +63,8 @@ export default function AdminDashboard() {
   // state จัดการ slot ของร้าน (admin)
   const [slotShop, setSlotShop] = useState(null);       // ร้านที่กำลังจัดการ slot
   const [shopSlots, setShopSlots] = useState([]);
-  const [shopSlotsAll, setShopSlotsAll] = useState([]); // รวม booked ด้วย
+  const [slotFrom, setSlotFrom] = useState('');
+  const [rescheduleFrom, setRescheduleFrom] = useState('');
   const [slotForm, setSlotForm] = useState({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
   const [slotMsg, setSlotMsg] = useState('');
 
@@ -235,17 +237,15 @@ export default function AdminDashboard() {
     setSlotShop(shop);
     setSlotMsg('');
     setSlotForm({ date: '', start_time: '', end_time: '', reminder_minutes: '60' });
-    await fetchShopSlots(shop.id);
+    setSlotFrom('');
+    await fetchShopSlots(shop.id, '');
   };
 
-  const fetchShopSlots = async (shopId) => {
+  const fetchShopSlots = async (shopId, from = slotFrom) => {
     try {
       // ดึง slot ที่ยังว่าง (future)
-      const res = await api.get(`/api/admin/slots/${shopId}`);
+      const res = await api.get(`/api/admin/slots/${shopId}`, { params: { from: from || undefined } });
       setShopSlots(res.data.slots);
-      // ดึง slot ทั้งหมด (รวม booked) โดยใช้ endpoint เจ้าของร้าน
-      const res2 = await api.get(`/api/slots/${shopId}/all`).catch(() => ({ data: { slots: [] } }));
-      setShopSlotsAll(res2.data.slots || []);
     } catch { setShopSlots([]); }
   };
 
@@ -273,12 +273,13 @@ export default function AdminDashboard() {
   };
 
   // ===== เลื่อนนัด =====
-  const handleOpenReschedule = async (booking) => {
+  const handleOpenReschedule = async (booking, from = '') => {
     setRescheduleBooking(booking);
+    setRescheduleFrom(from);
     setRescheduleMsg('');
     setSlotsLoading(true);
     try {
-      const res = await api.get(`/api/admin/slots/${booking.shop_id}`);
+      const res = await api.get(`/api/admin/slots/${booking.shop_id}`, { params: { from: from || undefined } });
       setAvailableSlots(res.data.slots);
     } catch {
       setAvailableSlots([]);
@@ -741,6 +742,7 @@ export default function AdminDashboard() {
                 {rescheduleMsg}
               </div>
             )}
+            <SlotFromDate value={rescheduleFrom} onChange={(d) => handleOpenReschedule(rescheduleBooking, d)} />
             {slotsLoading ? (
               <div className="spinner" />
             ) : availableSlots.length === 0 ? (
@@ -951,6 +953,7 @@ export default function AdminDashboard() {
             <h3 style={{ fontSize: '0.9rem', color: '#c9a227', marginBottom: '0.5rem' }}>
               🟢 ช่วงเวลาที่ว่าง ({shopSlots.length})
             </h3>
+            <SlotFromDate value={slotFrom} onChange={(d) => { setSlotFrom(d); fetchShopSlots(slotShop.id, d); }} />
             {shopSlots.length === 0 ? (
               <p style={{ color: '#a08050', fontSize: '0.85rem', marginBottom: '1rem' }}>ไม่มีช่วงเวลาว่าง</p>
             ) : (

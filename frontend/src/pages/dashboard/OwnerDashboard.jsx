@@ -9,6 +9,7 @@ import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
 import { startLineLink } from '../../api/line';
 import { todayBangkok } from '../../utils/date';
+import SlotFromDate from '../../components/SlotFromDate';
 
 // ── helper: แปลงวันที่เป็นภาษาไทย ──
 const formatDateTH = (dateVal) => {
@@ -32,6 +33,7 @@ export default function OwnerDashboard() {
   const [shop, setShop] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [slots, setSlots] = useState([]);
+  const [slotFrom, setSlotFrom] = useState('');
   const [tab, setTab] = useState('bookings');
   const [loading, setLoading] = useState(true);
 
@@ -87,9 +89,9 @@ export default function OwnerDashboard() {
     } catch { }
   };
 
-  const fetchSlots = async () => {
+  const fetchSlots = async (from = slotFrom) => {
     try {
-      const res = await api.get(`/api/slots/${shop.id}`);
+      const res = await api.get(`/api/slots/${shop.id}`, { params: { from: from || undefined } });
       setSlots(res.data.slots);
     } catch { }
   };
@@ -795,6 +797,7 @@ export default function OwnerDashboard() {
 
               <div className="card">
                 <h3 style={{ marginBottom: '1rem', fontSize: '1rem' }}>🕐 ช่วงเวลาที่เปิดอยู่</h3>
+                <SlotFromDate value={slotFrom} onChange={(d) => { setSlotFrom(d); fetchSlots(d); }} />
                 {slots.length === 0 ? (
                   <p style={{ color: '#a08050', fontSize: '0.9rem' }}>ยังไม่มีช่วงเวลา</p>
                 ) : (

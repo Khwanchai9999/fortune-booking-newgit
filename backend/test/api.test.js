@@ -88,6 +88,17 @@ test('slots: รายการว่างไม่แสดงเวลาท�
   assert.equal(open.status, 200);
   assert.ok(open.data.slots.every((s) => new Date(`${s.date}T${s.start_time}+07:00`) > new Date()));
   assert.match(open.data.slots[0].date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await api('GET', '/api/slots/1?from=bad')).status, 400);
+  assert.equal((await api('GET', '/api/admin/slots/1?from=bad', { token: t.admin })).status, 400);
+  // คิวไกลเกิน 31 วันไม่อยู่ในรายการแรก แต่เห็นเมื่อเลือกวัน และจากการค้นตามวันตรงๆ
+  const far = await api('POST', '/api/slots', { token: t.owner1, body: { shop_id: 1, date: day(200), start_time: '10:00', end_time: '11:00' } });
+  assert.equal(far.status, 201);
+  const seesFar = async (path, token) => (await api('GET', path, { token })).data.slots.some((s) => s.id === far.data.slot.id);
+  for (const [path, token] of [['/api/slots/1'], ['/api/admin/slots/1', t.admin]]) {
+    assert.equal(await seesFar(path, token), false);
+    assert.equal(await seesFar(`${path}?from=${day(190)}`, token), true);
+  }
+  assert.equal(await seesFar(`/api/slots/1?date=${day(200)}`), true);
   assert.equal((await api('GET', '/api/slots/1/all', { token: t.owner1 })).status, 200);
   assert.equal((await api('GET', '/api/slots/1/all', { token: t.admin })).status, 200);
   assert.equal((await api('GET', '/api/slots/1/all', { token: t.owner2 })).status, 403);

@@ -9,6 +9,7 @@ import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { startLineLink } from '../api/line';
 import { TIME_ZONE } from '../utils/date';
+import SlotFromDate from '../components/SlotFromDate';
 
 const STATUS_LABELS = {
   pending:   { label: 'รอยืนยัน',   class: 'badge-pending' },
@@ -153,28 +154,35 @@ export default function MyBookings() {
 function RescheduleModal({ booking, onClose, onSuccess }) {
   const [availableSlots, setAvailableSlots] = useState([]);
   const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [slotFrom, setSlotFrom] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   // โหลด time_slots ที่ยังว่างอยู่ของร้านนี้
   useEffect(() => {
+    let current = true; // เปลี่ยนวันเร็วๆ ให้ใช้เฉพาะผลของวันล่าสุด
     const fetchSlots = async () => {
+      setLoading(true);
+      setSelectedSlotId('');
+      setError('');
       try {
-        const res = await api.get(`/api/slots/${booking.shop_id}`);
+        const res = await api.get(`/api/slots/${booking.shop_id}`, { params: { from: slotFrom || undefined } });
+        if (!current) return;
         // กรองเฉพาะ slot ที่ยังไม่ถูกจอง และไม่ใช่ slot ปัจจุบัน
         const free = (res.data.slots || []).filter(
           s => !s.is_booked && Number(s.id) !== Number(booking.slot_id)
         );
         setAvailableSlots(free);
       } catch {
-        setError('โหลดช่วงเวลาว่างไม่สำเร็จ');
+        if (current) setError('โหลดช่วงเวลาว่างไม่สำเร็จ');
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
     fetchSlots();
-  }, [booking.shop_id, booking.slot_id]);
+    return () => { current = false; };
+  }, [booking.shop_id, booking.slot_id, slotFrom]);
 
   const handleSubmit = async () => {
     if (!selectedSlotId) {
@@ -269,6 +277,7 @@ function RescheduleModal({ booking, onClose, onSuccess }) {
 
         {/* Slots list */}
         <div style={{ overflowY: 'auto', padding: '1rem 1.2rem', flex: 1 }}>
+          <SlotFromDate value={slotFrom} onChange={setSlotFrom} />
           {loading && (
             <div style={{ textAlign: 'center', color: '#a08050', padding: '2rem' }}>
               ⏳ กำลังโหลดช่วงเวลาว่าง...

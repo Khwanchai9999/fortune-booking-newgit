@@ -10,7 +10,7 @@ const roleMiddleware = require('../middleware/role');
 const { uploadShopImage } = require('../middleware/upload');
 const { SHOP_CATEGORIES } = require('../constants/shopCategories');
 const { checkShopInput } = require('../utils/shopInput');
-const { isId, sqlFutureSlot, sendError } = require('../utils/validate');
+const { isId, isDate, sqlFutureSlot, sqlSlotWindow, sendError } = require('../utils/validate');
 const { sqlHasSlip } = require('../services/slips');
 
 for (const name of ['id', 'shopId']) {
@@ -371,11 +371,14 @@ router.get('/payments', async (req, res) => {
 router.get('/slots/:shopId', async (req, res) => {
   try {
     const { shopId } = req.params;
+    const { from } = req.query;
+    if (from && !isDate(from)) return res.status(400).json({ message: 'รูปแบบวันที่ไม่ถูกต้อง' });
     const result = await pool.query(
       `SELECT ts.* FROM time_slots ts
        WHERE ts.shop_id = $1 AND ts.is_booked = false AND ts.deleted_at IS NULL AND ${sqlFutureSlot('ts')}
+         AND ${sqlSlotWindow('ts', '$2')}
        ORDER BY ts.date, ts.start_time`,
-      [shopId]
+      [shopId, from || null]
     );
     res.json({ slots: result.rows });
   } catch (err) {

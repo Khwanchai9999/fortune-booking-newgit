@@ -6,7 +6,7 @@ const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
-const { isId, isDate, isTime, isPastBangkok, sqlFutureSlot, sendError } = require('../utils/validate');
+const { isId, isDate, isTime, isPastBangkok, sqlFutureSlot, sqlSlotWindow, sendError } = require('../utils/validate');
 
 for (const name of ['id', 'shopId']) {
   router.param(name, (req, res, next, value) =>
@@ -53,9 +53,9 @@ async function insertSlot(db, { shop_id, date, start_time, end_time, reminder_mi
 router.get('/:shopId', async (req, res) => {
   try {
     const { shopId } = req.params;
-    const { date } = req.query;
+    const { date, from } = req.query;
 
-    if (date && !isDate(date)) return res.status(400).json({ message: 'รูปแบบวันที่ไม่ถูกต้อง' });
+    if ((date && !isDate(date)) || (from && !isDate(from))) return res.status(400).json({ message: 'รูปแบบวันที่ไม่ถูกต้อง' });
 
     // เทียบวันและเวลาด้วยเวลาไทยพร้อมกัน (CURRENT_DATE เป็น UTC จะเพี้ยนช่วง 00:00-07:00)
     let query = `
@@ -73,6 +73,9 @@ router.get('/:shopId', async (req, res) => {
     if (date) {
       params.push(date);
       query += ` AND date = $${params.length}`;
+    } else {
+      params.push(from || null);
+      query += ` AND ${sqlSlotWindow('ts', `$${params.length}`)}`;
     }
 
     query += ' ORDER BY date, start_time';

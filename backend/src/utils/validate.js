@@ -15,6 +15,12 @@ const isPastBangkok = (date, time) => new Date(`${date}T${time.slice(0, 5)}:00+0
 // ใช้ใน SQL: ช่วงเวลาที่ยังไม่ถึง ตามเวลาไทย (alias ของ time_slots ต้องส่งเข้ามา)
 const sqlFutureSlot = (t) => `(${t}.date + ${t}.start_time) > (NOW() AT TIME ZONE 'Asia/Bangkok')`;
 
+// ใช้ใน SQL: จำกัดรายการคิวไว้ 31 วันนับจากวันที่เลือก (ไม่ส่งวันที่ = วันนี้) กันโหลดคิวทั้งปีในครั้งเดียว
+const sqlSlotWindow = (t, param) => {
+  const from = `GREATEST(${param}::date, (NOW() AT TIME ZONE 'Asia/Bangkok')::date)`;
+  return `${t}.date >= ${from} AND ${t}.date < ${from} + 31`;
+};
+
 function sendError(res, err, label) {
   if (err.message === 'slot_overlap') return res.status(409).json({ message: 'ช่วงเวลานี้ทับกับช่วงเวลาอื่นของร้าน' });
   if (err.message === 'slot_invalid_duration') return res.status(400).json({ message: 'เวลาสิ้นสุดไม่ถูกต้อง (ช่วงเวลาต้องไม่เกิน 12 ชั่วโมง)' });
@@ -24,4 +30,4 @@ function sendError(res, err, label) {
   res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
 }
 
-module.exports = { isId, isDate, isTime, isHttpsUrl, isColor, isPastBangkok, sqlFutureSlot, sendError };
+module.exports = { isId, isDate, isTime, isHttpsUrl, isColor, isPastBangkok, sqlFutureSlot, sqlSlotWindow, sendError };
