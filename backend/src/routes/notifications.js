@@ -3,7 +3,7 @@
 // จัดการ API เกี่ยวกับการแจ้งเตือนในระบบ
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const { isId } = require('../utils/validate');

@@ -2,7 +2,7 @@
 // routes/shops.js
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
@@ -14,7 +14,7 @@ const { isId, sendError } = require('../utils/validate');
 router.param('id', (req, res, next, value) =>
   isId(value) ? next() : res.status(404).json({ message: 'ไม่พบร้านนี้' }));
 
-// รายการสาธารณะไม่ส่งข้อมูลบัญชีธนาคาร (ดูได้ในหน้ารายละเอียดร้าน)
+// รายการสาธารณะไม่ส่งข้อมูลบัญชีธนาคาร (ลูกค้าได้รับหลังจองแล้ว)
 const PUBLIC_LIST_COLUMNS = `s.id, s.owner_id, s.name, s.description, s.category, s.price, s.image_url,
   s.is_active, s.created_at, s.theme_primary, s.theme_bg_color, s.banner_url`;
 
@@ -58,7 +58,9 @@ router.get('/:id', async (req, res) => {
       [req.params.id]
     );
     if (!result.rows[0]) return res.status(404).json({ message: 'ไม่พบร้านนี้' });
-    res.json({ shop: result.rows[0] });
+    // หน้านี้ไม่ต้องล็อกอิน จึงไม่ส่งเลขบัญชี ลูกค้าจะได้เลขบัญชีหลังจอง
+    const { bank_name, bank_account, bank_account_name, ...shop } = result.rows[0];
+    res.json({ shop });
   } catch (err) { sendError(res, err, 'Shops error:'); }
 });
 

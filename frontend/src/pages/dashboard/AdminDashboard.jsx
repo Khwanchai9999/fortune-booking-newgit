@@ -6,6 +6,7 @@
 
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
+import { openSlip } from '../../api/slip';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
 import { startLineLink } from '../../api/line';
@@ -525,8 +526,8 @@ export default function AdminDashboard() {
                       <span className={`badge ${statusBadgeMap[b.payment_status] || 'badge-pending'}`} style={{ fontSize: '0.75rem' }}>
                         {b.payment_status || '-'}
                       </span>
-                      {b.slip_url && (
-                        <a href={b.slip_url} target="_blank" rel="noreferrer"
+                      {b.has_slip && (
+                        <a href="#slip" onClick={(e) => { e.preventDefault(); openSlip(b.payment_id); }}
                           style={{ color: '#c9a227', marginLeft: '0.5rem', fontSize: '0.8rem' }}>
                           🖼️ ดูสลิป
                         </a>
@@ -613,8 +614,8 @@ export default function AdminDashboard() {
                     <p style={{ color: '#c9a227', fontSize: '0.9rem', fontWeight: '600', marginTop: '0.2rem' }}>
                       ฿{Number(p.amount).toLocaleString()}
                     </p>
-                    {p.slip_url && (
-                      <a href={p.slip_url} target="_blank" rel="noreferrer"
+                    {p.has_slip && (
+                      <a href="#slip" onClick={(e) => { e.preventDefault(); openSlip(p.id); }}
                         style={{ color: '#c9a227', fontSize: '0.8rem', textDecoration: 'underline' }}>
                         🖼️ ดูสลิป
                       </a>

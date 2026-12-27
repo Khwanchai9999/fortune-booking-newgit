@@ -3,7 +3,7 @@
 // จัดการ API เกี่ยวกับการชำระเงินแบบอัปโหลดสลิป และบัตรจำลอง
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
@@ -11,6 +11,7 @@ const { uploadSlip } = require('../middleware/upload');
 const { sendLineMessage, messages, formatDate, formatTime } = require('../services/line');
 const { MOCK_CARD_ENABLED } = require('../config/env');
 const { isId, sendError } = require('../utils/validate');
+const { slipRef, sqlHasSlip, fetchSlip } = require('../services/slips');
 
 for (const name of ['id', 'bookingId']) {
   router.param(name, (req, res, next, value) =>
@@ -90,7 +91,8 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
     const { bookingId } = req.params;
 
     const payment = await pool.query(
-      `SELECT p.*, b.customer_id, s.owner_id
+      `SELECT p.id, p.booking_id, p.amount, p.status, p.paid_at, p.created_at, ${sqlHasSlip('p')},
+              b.customer_id, s.owner_id
        FROM payments p
        JOIN bookings b ON p.booking_id = b.id
        JOIN shops s ON b.shop_id = s.id
@@ -120,6 +122,38 @@ router.get('/booking/:bookingId', authMiddleware, async (req, res) => {
 
 
 // ===================================================
+// GET /api/payments/:id/slip - ดูรูปสลิป
+// เฉพาะลูกค้าที่จ่าย เจ้าของร้านนั้น และแอดมิน
+// ===================================================
+router.get('/:id/slip', authMiddleware, async (req, res) => {
+  const result = await pool.query(
+    `SELECT p.slip_url, b.customer_id, s.owner_id
+     FROM payments p
+     JOIN bookings b ON p.booking_id = b.id
+     JOIN shops s ON b.shop_id = s.id
+     WHERE p.id = $1`,
+    [req.params.id]
+  );
+  const p = result.rows[0];
+  const { id, role } = req.user;
+  const allowed = p && (role === 'admin' || p.customer_id === id || (role === 'owner' && p.owner_id === id));
+  // ตอบเหมือนกันทั้งไม่มีข้อมูลและไม่มีสิทธิ์ ไม่ให้ไล่เดาเลขได้
+  if (!allowed) return res.status(404).json({ message: 'ไม่พบสลิป' });
+
+  let slip;
+  try {
+    slip = await fetchSlip(p.slip_url);
+  } catch (err) {
+    console.error('Fetch slip error:', err.response?.status || err.code); // ไม่ log URL ที่เซ็นแล้ว
+    return res.status(502).json({ message: 'โหลดสลิปไม่สำเร็จ กรุณาลองใหม่' });
+  }
+  if (!slip) return res.status(404).json({ message: 'ไม่พบสลิป' });
+  res.set({ 'Content-Type': slip.contentType, 'Content-Disposition': `inline; filename="slip.${slip.format}"` });
+  res.send(slip.data);
+});
+
+
+// ===================================================
 // POST /api/payments/:bookingId/slip - อัปโหลดสลิปชำระเงิน
 // เปลี่ยนจาก paid ทันที → เป็น reviewing (รอเจ้าของร้านอนุมัติ)
 // ===================================================
@@ -136,7 +170,7 @@ router.post('/:bookingId/slip',
         return res.status(400).json({ message: 'กรุณาอัปโหลดสลิป' });
       }
 
-      const slip_url = req.file.path; // Cloudinary URL
+      const slip_url = slipRef(req.file.filename, req.file.format);
 
       // ✅ เปลี่ยนเป็น 'reviewing' แทน 'paid' — รอเจ้าของร้านอนุมัติก่อน
       // เช็กสถานะซ้ำในคำสั่งเดียว กันกรณีถูกอนุมัติ/ยกเลิกระหว่างอัปโหลด
@@ -187,7 +221,7 @@ router.post('/:bookingId/slip',
 
         // ── แจ้งเตือน admin ทุกคน ──
         const adminsSlip = await pool.query(
-          `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+          `SELECT id, line_user_id FROM users WHERE role = 'admin' AND deleted_at IS NULL`
         );
         for (const admin of adminsSlip.rows) {
           if (admin.line_user_id) {
@@ -200,7 +234,7 @@ router.post('/:bookingId/slip',
         }
       }
 
-      res.json({ message: 'อัปโหลดสลิปสำเร็จ! กรุณารอเจ้าของร้านตรวจสอบ', slip_url });
+      res.json({ message: 'อัปโหลดสลิปสำเร็จ! กรุณารอเจ้าของร้านตรวจสอบ' });
 
     } catch (err) {
       console.error('Upload slip error:', err);
@@ -227,7 +261,7 @@ router.patch('/:id/approve', authMiddleware, roleMiddleware('owner', 'admin'), (
       sendLineMessage(p.line_user_id, messages.paymentReceived(p.shop_name, p.date, p.start_time));
 
       // ── แจ้งเตือน admin เมื่ออนุมัติสลิป ──
-      const adminsApprove = await pool.query(`SELECT id, line_user_id FROM users WHERE role = 'admin'`);
+      const adminsApprove = await pool.query(`SELECT id, line_user_id FROM users WHERE role = 'admin' AND deleted_at IS NULL`);
       for (const admin of adminsApprove.rows) {
         if (admin.line_user_id) {
           sendLineMessage(

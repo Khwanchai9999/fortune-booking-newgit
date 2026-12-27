@@ -4,12 +4,13 @@
 // หัวใจสำคัญ: ป้องกันเวลาชนกันด้วย Transaction
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
 const { sendLineMessage, messages, formatDate, formatTime } = require('../services/line');
 const { isId, sqlFutureSlot, sendError } = require('../utils/validate');
+const { sqlHasSlip } = require('../services/slips');
 
 // id ใน URL ต้องเป็นตัวเลขเท่านั้น
 for (const name of ['id', 'shopId']) {
@@ -95,8 +96,9 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
     );
     const shop = shopResult.rows[0];
 
-    const priceResult = await client.query('SELECT price FROM shops WHERE id = $1', [shop_id]);
-    const price = priceResult.rows[0]?.price || 0;
+    const priceResult = await client.query('SELECT price, bank_name, bank_account, bank_account_name FROM shops WHERE id = $1', [shop_id]);
+    const { price: shopPrice, ...bank } = priceResult.rows[0];
+    const price = shopPrice || 0;
 
     await client.query(
       'INSERT INTO payments (booking_id, amount) VALUES ($1, $2)',
@@ -136,7 +138,7 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
 
     // ── แจ้งเตือน admin ทุกคนเมื่อมีการจองใหม่ ──
     const admins = await pool.query(
-      `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+      `SELECT id, line_user_id FROM users WHERE role = 'admin' AND deleted_at IS NULL`
     );
     for (const admin of admins.rows) {
       if (admin.line_user_id) {
@@ -154,7 +156,8 @@ router.post('/', authMiddleware, roleMiddleware('customer'), async (req, res) =>
 
     res.status(201).json({
       message: 'จองคิวสำเร็จ! กรุณาชำระเงิน',
-      booking: { ...booking, amount: price }
+      booking: { ...booking, amount: price },
+      bank, // บัญชีรับโอน ส่งให้เฉพาะลูกค้าที่จองแล้ว
     });
 
   } catch (err) {
@@ -179,7 +182,7 @@ router.get('/my', authMiddleware, roleMiddleware('customer'), async (req, res) =
               s.line_contact_url, s.line_id, s.contact_phone, s.contact_note,
               s.bank_name, s.bank_account, s.bank_account_name,
               ts.date, ts.start_time, ts.end_time,
-              p.amount, p.status as payment_status, p.slip_url
+              p.amount, p.status as payment_status, ${sqlHasSlip('p')}
        FROM bookings b
        JOIN shops s ON b.shop_id = s.id
        JOIN time_slots ts ON b.slot_id = ts.id
@@ -217,7 +220,7 @@ router.get('/shop/:shopId', authMiddleware, roleMiddleware('owner', 'admin'), as
       `SELECT b.*,
               u.name as customer_name, u.phone as customer_phone,
               ts.date, ts.start_time, ts.end_time,
-              p.id as payment_id, p.amount, p.status as payment_status, p.slip_url
+              p.id as payment_id, p.amount, p.status as payment_status, ${sqlHasSlip('p')}
        FROM bookings b
        JOIN users u ON b.customer_id = u.id
        JOIN time_slots ts ON b.slot_id = ts.id
@@ -349,7 +352,7 @@ router.patch('/:id/status', authMiddleware, async (req, res) => {
       // ── แจ้ง admin ทุกคน (เมื่อลูกค้าหรือ owner เป็นคนยกเลิก) ──
       if (req.user.role !== 'admin') {
         const admins = await pool.query(
-          `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+          `SELECT id, line_user_id FROM users WHERE role = 'admin' AND deleted_at IS NULL`
         );
         for (const admin of admins.rows) {
           if (admin.line_user_id) {
@@ -511,7 +514,7 @@ router.patch('/:id/reschedule', authMiddleware, async (req, res) => {
 
     // ── แจ้ง admin ทุกคน ──
     const admins = await pool.query(
-      `SELECT id, line_user_id FROM users WHERE role = 'admin'`
+      `SELECT id, line_user_id FROM users WHERE role = 'admin' AND deleted_at IS NULL`
     );
     for (const admin of admins.rows) {
       if (admin.line_user_id) {

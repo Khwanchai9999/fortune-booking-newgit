@@ -8,65 +8,61 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// storage engine ของ multer ที่ส่งไฟล์ขึ้น Cloudinary โดยตรง
-const cloudinaryStorage = (params) => ({
+const fileError = (message) => Object.assign(new Error(message), { status: 400 });
+
+// ดูชนิดไฟล์จากไบต์แรกของไฟล์จริง เพราะ mimetype ที่เบราว์เซอร์ส่งมาปลอมได้
+function sniffType(buf) {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (buf.toString('latin1', 0, 5) === '%PDF-') return 'application/pdf';
+  return null;
+}
+
+// storage engine ของ multer: ตรวจไฟล์ให้ผ่านก่อน แล้วจึงส่งขึ้น Cloudinary
+const cloudinaryStorage = (params, allowedTypes) => ({
   _handleFile(req, file, cb) {
-    const stream = cloudinary.uploader.upload_stream(params, (err, result) => {
-      if (err) return cb(new Error('อัปโหลดไฟล์ไม่สำเร็จ'));
-      cb(null, { path: result.secure_url, filename: result.public_id });
+    const chunks = [];
+    file.stream.on('data', (chunk) => chunks.push(chunk));
+    file.stream.on('error', cb);
+    file.stream.on('end', () => {
+      if (file.stream.truncated) return cb(null, {}); // เกินขนาด multer จะตอบ error เอง ไม่ต้องอัปโหลด
+      const buffer = Buffer.concat(chunks);
+      if (!allowedTypes.includes(sniffType(buffer))) return cb(fileError('ไฟล์นี้ไม่ใช่รูปภาพที่รองรับ'));
+      cloudinary.uploader.upload_stream(params, (err, result) => {
+        if (err) return cb(new Error('อัปโหลดไฟล์ไม่สำเร็จ'));
+        cb(null, { path: result.secure_url, filename: result.public_id, format: result.format });
+      }).end(buffer);
     });
-    file.stream.pipe(stream);
   },
   _removeFile(req, file, cb) {
-    cloudinary.uploader.destroy(file.filename, () => cb(null));
+    if (!file.filename) return cb(null);
+    cloudinary.uploader.destroy(file.filename, { type: params.type || 'upload' }, () => cb(null));
   },
 });
 
-// Storage สำหรับรูปร้านค้า
-const shopStorage = cloudinaryStorage({
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const SLIP_TYPES = [...IMAGE_TYPES, 'application/pdf'];
+
+const makeUpload = (params, types, message) => multer({
+  storage: cloudinaryStorage(params, types),
+  fileFilter: (req, file, cb) => (types.includes(file.mimetype) ? cb(null, true) : cb(fileError(message), false)),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+});
+
+// รูปร้านค้า เป็นรูปสาธารณะ (ใช้ใน shops.js และ admin.js)
+const uploadShopImage = makeUpload({
   folder: 'fortune-booking/shops',
   allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
   transformation: [{ width: 800, height: 600, crop: 'limit' }],
-});
+}, IMAGE_TYPES, 'กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น');
 
-// Storage สำหรับสลิปโอนเงิน
-const slipStorage = cloudinaryStorage({
+// สลิป เก็บแบบ authenticated: เปิดจาก URL ตรงๆ ไม่ได้ ต้องดูผ่าน API ที่ตรวจสิทธิ์ (services/slips.js)
+const uploadSlip = makeUpload({
+  type: 'authenticated',
   folder: 'fortune-booking/slips',
   allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
-});
-
-const fileError = (message) => Object.assign(new Error(message), { status: 400 });
-
-// Filter: รับเฉพาะไฟล์รูปภาพ
-const imageFilter = (req, file, cb) => {
-  if (['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(fileError('กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น'), false);
-  }
-};
-
-// Filter: รับรูปภาพและ PDF (สำหรับสลิป)
-const slipFilter = (req, file, cb) => {
-  if (['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(fileError('กรุณาอัปโหลดไฟล์รูปภาพหรือ PDF เท่านั้น'), false);
-  }
-};
-
-// Multer instance สำหรับรูปร้านค้า (ใช้ใน shops.js และ admin.js)
-const uploadShopImage = multer({
-  storage: shopStorage,
-  fileFilter: imageFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-});
-
-// Multer instance สำหรับสลิป (ใช้ใน payments.js)
-const uploadSlip = multer({
-  storage: slipStorage,
-  fileFilter: slipFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-});
+}, SLIP_TYPES, 'กรุณาอัปโหลดไฟล์รูปภาพหรือ PDF เท่านั้น');
 
 module.exports = { uploadShopImage, uploadSlip };

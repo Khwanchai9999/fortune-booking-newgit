@@ -4,6 +4,7 @@
 
 import { useState, useEffect } from 'react';
 import api from '../../api/axios';
+import { openSlip } from '../../api/slip';
 import { SHOP_CATEGORIES } from '../../constants/shopCategories';
 import { useAuth } from '../../context/AuthContext';
 import { startLineLink } from '../../api/line';
@@ -573,8 +574,8 @@ export default function OwnerDashboard() {
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                           <span className={`badge badge-${b.status}`}>{b.status}</span>
-                          {b.slip_url && (
-                            <a href={b.slip_url} target="_blank"
+                          {b.has_slip && (
+                            <a href="#slip" onClick={(e) => { e.preventDefault(); openSlip(b.payment_id); }}
                               className="btn btn-outline" style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}>
                               🖼 ดูสลิป
                             </a>

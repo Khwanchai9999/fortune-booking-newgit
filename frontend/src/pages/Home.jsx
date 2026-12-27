@@ -24,6 +24,7 @@ export default function Home() {
   const fetchShops = async () => {
     try {
       setLoading(true);
+      setError('');
       const params = category !== 'ทั้งหมด' ? { category } : {};
       const res = await api.get('/api/shops', { params });
       setShops(res.data.shops);
@@ -73,7 +74,7 @@ export default function Home() {
         {error && <div className="alert alert-error">{error}</div>}
         {loading && <div className="spinner" />}
 
-        {!loading && shops.length === 0 && (
+        {!loading && !error && shops.length === 0 && (
           <div style={{ textAlign: 'center', padding: '4rem', color: '#a08050' }}>
             <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🌙</div>
             <p>ยังไม่มีร้านในประเภทนี้</p>

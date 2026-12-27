@@ -2,7 +2,7 @@
 // routes/auth.js  ── Brevo API + OWASP password policy
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const bcrypt = require('bcrypt');
 const jwt    = require('jsonwebtoken');
 const axios  = require('axios');
@@ -80,6 +80,14 @@ const LOCKOUT_MS    = 5 * 60 * 1000; // 5 นาที
 // เก็บ attempt ใน memory (key = email หรือ ip)
 // สำหรับ production ควรใช้ Redis แทน
 const loginAttempts = new Map(); // key: email → { count, lockedUntil }
+// ล้างรายการเก่าเป็นระยะ ไม่ให้หน่วยความจำโตจากอีเมลที่ถูกสุ่มยิง
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, r] of loginAttempts) if (now - r.last > LOCKOUT_MS) loginAttempts.delete(key);
+}, LOCKOUT_MS).unref();
+
+// ใช้เทียบรหัสเมื่อไม่พบอีเมล ให้ใช้เวลาเท่ากัน จะได้เดาไม่ได้ว่าอีเมลไหนมีบัญชี
+const DUMMY_HASH = bcrypt.hashSync(randomToken(), 12);
 
 function getAttemptRecord(email) {
   if (!loginAttempts.has(email)) {
@@ -96,6 +104,7 @@ router.post('/login', async (req, res) => {
 
     const record = getAttemptRecord(email.toLowerCase());
     const now = Date.now();
+    record.last = now;
 
     // ตรวจสอบว่าถูกล็อคอยู่ไหม
     if (record.lockedUntil && now < record.lockedUntil) {
@@ -117,7 +126,7 @@ router.post('/login', async (req, res) => {
 
     const result = await pool.query('SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL', [email]);
     const user = result.rows[0];
-    const isValid = user && (await bcrypt.compare(password, user.password));
+    const isValid = (await bcrypt.compare(password, user?.password || DUMMY_HASH)) && !!user;
 
     if (!isValid) {
       record.count += 1;
@@ -149,7 +158,7 @@ router.post('/login', async (req, res) => {
       user: publicUser(user),
     });
   } catch (err) {
-    console.error('Login error:', err);
+    console.error('Login error:', err.message);
     res.status(500).json({ message: 'เกิดข้อผิดพลาด กรุณาลองใหม่' });
   }
 });
@@ -179,6 +188,9 @@ router.put('/line', authMiddleware, async (req, res) => {
     // ทำได้แค่ยกเลิกการเชื่อม การเชื่อมใหม่ต้องผ่าน LINE OAuth เท่านั้น
     if (req.body.line_user_id !== null)
       return res.status(400).json({ message: 'กรุณาเชื่อม LINE ผ่านปุ่มเข้าสู่ระบบ LINE' });
+    // บัญชีที่สร้างจาก LINE ไม่มีรหัสผ่าน ถ้ายกเลิกการเชื่อมจะเข้าระบบไม่ได้อีก
+    if (req.user.email.endsWith('@line.user'))
+      return res.status(400).json({ message: 'บัญชีนี้เข้าสู่ระบบด้วย LINE เท่านั้น จึงยกเลิกการเชื่อมไม่ได้' });
     await pool.query('UPDATE users SET line_user_id = NULL WHERE id = $1', [req.user.id]);
     res.json({ message: 'อัปเดต LINE ID สำเร็จ' });
   } catch (err) {

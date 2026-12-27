@@ -3,7 +3,7 @@
 // API สำหรับ Admin ดูภาพรวมทั้งระบบ + จัดการทุกร้านได้
 // ===================================================
 
-const router = require('express').Router();
+const router = require('../utils/asyncRouter')();
 const pool = require('../db');
 const authMiddleware = require('../middleware/auth');
 const roleMiddleware = require('../middleware/role');
@@ -11,6 +11,7 @@ const { uploadShopImage } = require('../middleware/upload');
 const { SHOP_CATEGORIES } = require('../constants/shopCategories');
 const { checkShopInput } = require('../utils/shopInput');
 const { isId, sqlFutureSlot, sendError } = require('../utils/validate');
+const { sqlHasSlip } = require('../services/slips');
 
 for (const name of ['id', 'shopId']) {
   router.param(name, (req, res, next, value) =>
@@ -322,7 +323,7 @@ router.get('/bookings', async (req, res) => {
              u.name as customer_name, u.phone as customer_phone,
              s.name as shop_name, s.id as shop_id,
              ts.date, ts.start_time, ts.end_time,
-             p.id as payment_id, p.amount, p.status as payment_status, p.slip_url
+             p.id as payment_id, p.amount, p.status as payment_status, ${sqlHasSlip('p')}
       FROM bookings b
       JOIN users u ON b.customer_id = u.id
       JOIN shops s ON b.shop_id = s.id
@@ -344,7 +345,7 @@ router.get('/bookings', async (req, res) => {
 router.get('/payments', async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT p.*,
+      SELECT p.id, p.amount, p.status, p.paid_at, p.created_at, ${sqlHasSlip('p')},
              b.id as booking_id, b.customer_id, b.status as booking_status,
              s.name as shop_name, s.owner_id,
              u.name as customer_name,

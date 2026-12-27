@@ -62,7 +62,7 @@ export default function ShopDetail() {
         date: selectedSlot.date ? String(selectedSlot.date).slice(0, 10) : selectedDate,
       };
       navigate(`/checkout/${res.data.booking.id}`, {
-        state: { booking: res.data.booking, shop, slot: slotForCheckout }
+        state: { booking: res.data.booking, shop: { ...shop, ...res.data.bank }, slot: slotForCheckout }
       });
     } catch (err) {
       setError(err.response?.data?.message || 'จองไม่สำเร็จ กรุณาลองใหม่');
